@@ -97,3 +97,10 @@ Group labels: 11px, medium, muted, no uppercase.
 - **Profiles** use one row shape for every account; secondary actions moved into a ⋯ menu; details expand inline.
 - `.reveal` hides row actions until hover on pointer devices and keeps them visible on touch.
 - Floating surfaces share `shadow-float` and a 160ms `pop-in`.
+
+## T3 alignment pass (2026-11-28)
+- **Font:** same stack as T3 Code: SF Pro / SF Mono on Apple devices, Inter Variable bundled as the fallback (`@fontsource-variable/inter`). Base UI text 13px, composer 15px.
+- **Top bar:** 44px breadcrumb (`workspace / thread`) with no border, replacing the tall title + path header.
+- **New thread screen:** centred 34px regular-weight question ("What should we build in {workspace}?") with the composer directly below; open threads listed quietly underneath.
+- **Composer:** 20px radius, attach on the left; context, model chip (provider logo + model + effort) and a round neutral send button on the right. Primary blue is no longer used for send. Permission mode sits under the composer as small text.
+- **Sidebar:** same black as the canvas; search plus new-workspace and new-thread icons; a flat list of open threads (workspace chip + time, then title + provider logo or status glyph); Settled count and icon buttons at the bottom.
