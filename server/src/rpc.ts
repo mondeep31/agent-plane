@@ -1,10 +1,21 @@
-import { readdirSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, resolve } from 'node:path';
-import type { Method, RpcMethods } from '@agent-plane/shared';
+import { dirname, resolve, sep } from 'node:path';
+import type { Attachment, Method, RpcMethods } from '@agent-plane/shared';
+import { UPLOAD_DIR } from './uploads';
 import type { Store } from './db';
 import { detectProfiles } from './detect';
 import { adapters, type Hub } from './hub';
+
+/** Attachments must point at files this server wrote; clients can't name arbitrary paths. */
+function checkAttachments(atts?: Attachment[]): Attachment[] | undefined {
+  if (!atts?.length) return undefined;
+  for (const a of atts) {
+    const p = resolve(a.path);
+    if (!p.startsWith(UPLOAD_DIR + sep) || !existsSync(p)) throw new Error(`Attachment ${a.name} is no longer available. Attach it again.`);
+  }
+  return atts;
+}
 
 export interface ConnCtx {
   subscriptions: Set<string>;
@@ -15,7 +26,9 @@ type Handlers = { [M in Method]: (p: RpcMethods[M]['params'], ctx: ConnCtx) => P
 
 export function makeHandlers(store: Store, hub: Hub): Handlers {
   return {
-    'state.get': () => ({ profiles: store.listProfiles(), workspaces: store.listWorkspaces(), threads: store.listThreads(), caps: hub.caps() }),
+    'state.get': () => ({ profiles: store.listProfiles(), workspaces: store.listWorkspaces(), threads: store.listThreads(), caps: hub.caps(), limits: store.getLimits() }),
+    'profile.limits': ({ id }) => hub.refreshLimits(id),
+    'search': ({ query, workspaceId }) => store.search(query, workspaceId),
 
     'profile.upsert': (p, ctx) => { const r = store.upsertProfile(p); ctx.broadcastState(); return r; },
     'profile.delete': (p, ctx) => { store.deleteProfile(p.id); ctx.broadcastState(); return {}; },
@@ -34,8 +47,8 @@ export function makeHandlers(store: Store, hub: Hub): Handlers {
       return {};
     },
 
-    'thread.create': (p) => hub.create(p.workspaceId, p.profileId, p.text, p.permissionMode),
-    'thread.send': async (p) => { await hub.send(p.threadId, p.text); return {}; },
+    'thread.create': (p) => hub.create(p.workspaceId, p.profileId, p.text, p.permissionMode, checkAttachments(p.attachments)),
+    'thread.send': async (p) => { await hub.send(p.threadId, p.text, checkAttachments(p.attachments)); return {}; },
     'thread.interrupt': async (p) => { await hub.interrupt(p.threadId); return {}; },
     'thread.respond': (p) => { hub.respond(p.threadId, p.approvalId, p.decision); return {}; },
     'thread.fork': (p) => hub.fork(p.threadId, p.atSeq, p.profileId),
