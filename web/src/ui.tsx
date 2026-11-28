@@ -39,40 +39,79 @@ export function ProfileTag({ profile, className = '' }: { profile?: Profile; cla
   );
 }
 
-const STATUS: Record<ThreadStatus, { label: string; dot: string; text: string }> = {
-  idle: { label: 'Idle', dot: 'bg-muted-foreground/50', text: 'text-muted-foreground' },
-  running: { label: 'Working', dot: 'bg-foreground pulse-dot', text: 'text-foreground' },
-  awaiting_approval: { label: 'Needs approval', dot: 'bg-warning', text: 'text-warning' },
-  error: { label: 'Error', dot: 'bg-error', text: 'text-error' },
+const STATUS: Record<ThreadStatus, { label: string; text: string }> = {
+  idle: { label: 'Idle', text: 'text-muted-foreground' },
+  running: { label: 'Working', text: 'text-foreground' },
+  awaiting_approval: { label: 'Needs you', text: 'text-warning' },
+  error: { label: 'Failed', text: 'text-error' },
 };
+export const statusLabel = (s: ThreadStatus) => STATUS[s].label;
 
-export function StatusDot({ status }: { status: ThreadStatus }) {
-  return <span className={`size-1.5 shrink-0 rounded-full ${STATUS[status].dot}`} title={STATUS[status].label} />;
+/**
+ * Status by shape as well as colour: idle = hollow ring, working = spinning arc,
+ * needs you = filled amber dot with a halo, failed = red square, settled = check.
+ */
+export function StatusGlyph({ status, settled, className = '' }: { status: ThreadStatus; settled?: boolean; className?: string }) {
+  const label = settled ? 'Settled' : STATUS[status].label;
+  const box = `inline-flex size-3.5 shrink-0 items-center justify-center ${className}`;
+  if (settled) return <span className={box} title={label} aria-label={label}><svg viewBox="0 0 12 12" className="size-3 text-faint"><path d="M2.5 6.2 5 8.5l4.5-5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg></span>;
+  if (status === 'running') return <span className={box} title={label} aria-label={label}><svg viewBox="0 0 12 12" className="glyph-spin size-3 text-foreground"><circle cx="6" cy="6" r="4.5" fill="none" stroke="currentColor" strokeOpacity=".2" strokeWidth="1.5" /><path d="M6 1.5A4.5 4.5 0 0 1 10.5 6" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg></span>;
+  if (status === 'awaiting_approval') return <span className={box} title={label} aria-label={label}><span className="glyph-halo size-2 rounded-full bg-warning" /></span>;
+  if (status === 'error') return <span className={box} title={label} aria-label={label}><span className="size-2 rounded-[2px] bg-error" /></span>;
+  return <span className={box} title={label} aria-label={label}><span className="size-2 rounded-full border-[1.5px] border-faint" /></span>;
 }
+
+/** Kept for older call sites; renders the glyph. */
+export const StatusDot = ({ status }: { status: ThreadStatus }) => <StatusGlyph status={status} />;
 
 export function StatusLabel({ t }: { t: Thread }) {
   const s = STATUS[t.status];
   return (
-    <span className={`inline-flex items-center gap-1.5 text-2xs font-medium ${s.text}`}>
-      <StatusDot status={t.status} />
-      {s.label}
+    <span className={`inline-flex items-center gap-1.5 text-2xs font-medium ${t.settledAt ? 'text-faint' : s.text}`}>
+      <StatusGlyph status={t.status} settled={!!t.settledAt} />
+      {t.settledAt ? 'Settled' : s.label}
     </span>
   );
 }
 
-export function Header({ title, subtitle, back, right }: { title: ReactNode; subtitle?: ReactNode; back?: () => void; right?: ReactNode }) {
+export function Kbd({ children }: { children: ReactNode }) {
+  return <kbd className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[4px] border border-border bg-muted px-1 font-sans text-[10px] leading-none text-muted-foreground">{children}</kbd>;
+}
+
+/** Segmented filter control with counts. */
+export function Tabs<T extends string>({ value, onChange, items }: { value: T; onChange: (v: T) => void; items: { id: T; label: string; count?: number; tone?: 'warning' }[] }) {
   return (
-    <header className="safe-top sticky top-0 z-10 bg-background/80 backdrop-blur-md">
-      <div className="gutter flex h-13 items-center gap-2">
+    <div role="tablist" className="flex items-center gap-0.5 overflow-x-auto">
+      {items.map((it) => {
+        const on = value === it.id;
+        return (
+          <button key={it.id} role="tab" aria-selected={on} onClick={() => onChange(it.id)}
+            className={`flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-xs transition-colors ${on ? 'bg-accent text-foreground' : 'text-muted-foreground hover:text-foreground'}`}>
+            {it.label}
+            {it.count != null && it.count > 0 && (
+              <span className={`font-mono text-[10px] tabular-nums ${it.tone === 'warning' && !on ? 'text-warning' : on ? 'text-muted-foreground' : 'text-faint'}`}>{it.count}</span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function Header({ title, subtitle, back, right, children }: { title: ReactNode; subtitle?: ReactNode; back?: () => void; right?: ReactNode; children?: ReactNode }) {
+  return (
+    <header className="safe-top sticky top-0 z-10 border-b border-border bg-background/85 backdrop-blur-md">
+      <div className="gutter flex h-14 items-center gap-2">
         {back && (
           <Button variant="ghost-muted" size="icon" onClick={back} aria-label="Back" className="-ml-2 md:hidden"><ChevronLeft /></Button>
         )}
         <div className="flex min-w-0 flex-1 flex-col">
-          <div className="truncate text-[13px] font-medium">{title}</div>
-          {subtitle && <div className="truncate text-2xs text-muted-foreground">{subtitle}</div>}
+          <h1 className="truncate text-[15px] leading-5 font-semibold tracking-[-0.01em]">{title}</h1>
+          {subtitle && <div className="truncate text-xs leading-4 text-muted-foreground">{subtitle}</div>}
         </div>
         {right}
       </div>
+      {children && <div className="gutter pb-2">{children}</div>}
     </header>
   );
 }
@@ -108,7 +147,7 @@ export function Menu({ trigger, children, align = 'end', side = 'bottom' }: { tr
     <div ref={ref} className="relative">
       {trigger(() => setOpen((v) => !v))}
       {open && (
-        <div className={`absolute z-30 flex min-w-48 flex-col rounded-lg border border-border bg-popover p-1 text-[13px] shadow-lg shadow-black/10 ${align === 'end' ? 'right-0' : 'left-0'} ${side === 'bottom' ? 'top-full mt-1' : 'bottom-full mb-1'}`}>
+        <div className={`pop-in absolute z-30 flex min-w-48 flex-col rounded-xl border border-border bg-popover p-1 text-[13px] shadow-float ${align === 'end' ? 'right-0' : 'left-0'} ${side === 'bottom' ? 'top-full mt-1' : 'bottom-full mb-1'}`}>
           {children(() => setOpen(false))}
         </div>
       )}
@@ -134,7 +173,8 @@ export function useProfile(id?: string | null) {
 
 export function timeAgo(ts: number) {
   const s = Math.round((Date.now() - ts) / 1000);
-  if (s < 60) return 'now';
+  if (s < 45) return 'now';
+  if (s < 60) return '1m';
   if (s < 3600) return `${Math.floor(s / 60)}m`;
   if (s < 86400) return `${Math.floor(s / 3600)}h`;
   return `${Math.floor(s / 86400)}d`;
