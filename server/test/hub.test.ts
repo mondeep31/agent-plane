@@ -154,3 +154,18 @@ describe('profileEnv', () => {
     delete process.env.ANTHROPIC_API_KEY;
   });
 });
+
+describe('restart recovery', () => {
+  test('closes approvals left pending by a previous process', () => {
+    const store = openDb(':memory:');
+    const p = store.upsertProfile({ name: 'W', provider: 'claude', env: {}, command: null, color: '' });
+    const w = store.upsertWorkspace({ name: 'P', cwd: '/tmp', defaultProfileId: p.id });
+    const t = store.insertThread({ workspaceId: w.id, profileId: p.id, title: 't', providerSessionId: null, parentThreadId: null, forkPointSeq: null, permissionMode: 'supervised' });
+    store.appendEvent(t.id, { type: 'approval_request', id: 'a1', kind: 'Bash', title: 'Run x', detail: '' });
+    store.updateThread(t.id, { status: 'awaiting_approval' });
+    new Hub(store);
+    const types = store.eventsAfter(t.id, 0).map((e) => e.event.type);
+    expect(types).toEqual(['approval_request', 'approval_resolved', 'info', 'turn_end']);
+    expect(store.getThread(t.id)!.status).toBe('idle');
+  });
+});
