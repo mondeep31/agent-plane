@@ -3,11 +3,12 @@ import { existsSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { Profile } from '@agent-plane/shared';
+import { searchPath } from './providers/types';
 
 const COLORS = ['#d97757', '#6a9bcc', '#788c5d', '#c46686', '#b8a14a', '#8a6fc4', '#4aa3a3'];
 
 function which(bin: string): string | null {
-  return Bun.which(bin, { PATH: `${process.env.PATH}:${homedir()}/.local/bin:/opt/homebrew/bin:/usr/local/bin` });
+  return Bun.which(bin, { PATH: searchPath() });
 }
 
 export function detectProfiles(existing: Profile[]): Omit<Profile, 'id'>[] {

@@ -3,7 +3,7 @@ import { query, type CanUseTool, type PermissionMode as ClaudeMode, type Query, 
 import { readFile } from 'node:fs/promises';
 import type { Attachment, LimitWindow, PermissionMode, Profile } from '@agent-plane/shared';
 import { claudeToolDiff } from './diff';
-import { asText, attachmentNote, isImage, profileEnv, truncate, type ProviderAdapter, type ProviderSession, type StartOpts } from './types';
+import { asText, attachmentNote, isImage, profileEnv, resolveBin, truncate, type ProviderAdapter, type ProviderSession, type StartOpts } from './types';
 
 const MODE_MAP: Record<PermissionMode, ClaudeMode> = {
   supervised: 'default',
@@ -30,6 +30,20 @@ class InputQueue implements AsyncIterable<SDKUserMessage> {
         return new Promise((r) => (this.waiter = r));
       },
     };
+  }
+}
+
+/**
+ * Use the Claude Code CLI installed on this Mac rather than the SDK's bundled binary.
+ * The bundled one lives in node_modules, which a compiled server binary (the Mac app) doesn't have.
+ */
+export function claudeExecutable(profile: Profile): string {
+  try {
+    return resolveBin('claude', profile.command);
+  } catch {
+    throw new Error(profile.command
+      ? `Claude Code was not found at ${profile.command}. Fix the binary path in this profile.`
+      : 'Claude Code is not installed on this Mac. Install it from https://claude.com/claude-code, or set its path in the profile.');
   }
 }
 
@@ -101,7 +115,7 @@ export const claudeAdapter: ProviderAdapter = {
         includePartialMessages: true,
         settingSources: ['user', 'project', 'local'],
         systemPrompt: { type: 'preset', preset: 'claude_code' },
-        ...(o.profile.command ? { pathToClaudeCodeExecutable: o.profile.command } : {}),
+        pathToClaudeCodeExecutable: claudeExecutable(o.profile),
         ...(o.fork
           ? { resume: o.fork.fromSessionId, forkSession: true, ...(o.fork.at ? { resumeSessionAt: o.fork.at } : {}) }
           : o.resumeId ? { resume: o.resumeId } : {}),
@@ -198,7 +212,12 @@ export const claudeAdapter: ProviderAdapter = {
 
   async limits(profile: Profile) {
     const input = new InputQueue();
-    const q = query({ prompt: input, options: { env: profileEnv(profile), ...(profile.command ? { pathToClaudeCodeExecutable: profile.command } : {}) } });
+    let q: Query;
+    try {
+      q = query({ prompt: input, options: { env: profileEnv(profile), pathToClaudeCodeExecutable: claudeExecutable(profile) } });
+    } catch {
+      return null;
+    }
     try {
       const u: any = await Promise.race([
         (q as any).usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }),
@@ -216,7 +235,12 @@ export const claudeAdapter: ProviderAdapter = {
 
   async probe(profile) {
     const input = new InputQueue();
-    const q = query({ prompt: input, options: { env: profileEnv(profile), ...(profile.command ? { pathToClaudeCodeExecutable: profile.command } : {}) } });
+    let q: Query;
+    try {
+      q = query({ prompt: input, options: { env: profileEnv(profile), pathToClaudeCodeExecutable: claudeExecutable(profile) } });
+    } catch (e: any) {
+      return { ok: false, error: e?.message ?? String(e) };
+    }
     try {
       const info = await Promise.race([
         q.accountInfo(),

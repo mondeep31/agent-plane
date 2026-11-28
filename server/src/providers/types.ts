@@ -1,4 +1,5 @@
-import { homedir } from 'node:os';
+import { existsSync, readdirSync } from 'node:fs';
+import { homedir, userInfo } from 'node:os';
 import type { AgentEvent, ApprovalDecision, Attachment, ContextUsage, PermissionMode, Profile, ProfileUsage, ProviderCaps, ProviderKind } from '@agent-plane/shared';
 
 export interface SessionCallbacks {
@@ -52,6 +53,33 @@ export function attachmentNote(atts: Attachment[] | undefined, inlined: (a: Atta
 }
 
 /**
+ * Apps launched from Finder get PATH=/usr/bin:/bin:/usr/sbin:/sbin. Agent CLIs live elsewhere
+ * (~/.local/bin, Homebrew, bun, cargo, nvm…), and so do the tools agents run (git, node, bun).
+ */
+export function searchPath(): string {
+  const h = homedir();
+  const extra = [
+    `${h}/.local/bin`, `${h}/.bun/bin`, `${h}/.cargo/bin`, `${h}/.claude/local`, `${h}/bin`,
+    '/opt/homebrew/bin', '/opt/homebrew/sbin', '/usr/local/bin',
+  ];
+  try {
+    const nvm = `${h}/.nvm/versions/node`;
+    for (const v of readdirSync(nvm).sort().reverse()) extra.push(`${nvm}/${v}/bin`);
+  } catch {}
+  const seen = new Set<string>();
+  return [...(process.env.PATH ?? '').split(':'), ...extra, '/usr/bin', '/bin', '/usr/sbin', '/sbin']
+    .filter((d) => d && !seen.has(d) && seen.add(d)).join(':');
+}
+
+/** Resolve an agent binary: explicit override (path or name) first, then the default name, on the extended PATH. */
+export function resolveBin(defaultName: string, override?: string | null): string {
+  const want = (override?.trim() || defaultName).replace(/^~(?=\/)/, homedir());
+  const found = want.includes('/') ? (existsSync(want) ? want : null) : Bun.which(want, { PATH: searchPath() });
+  if (!found) throw new Error(`${want} was not found on this Mac. Install it, or set its full path in the profile.`);
+  return found;
+}
+
+/**
  * Build the child env for a profile. Account-selecting vars inherited from the server's own
  * shell (CLAUDE_CONFIG_DIR, ANTHROPIC_*, CODEX_HOME, …) are stripped so one profile never leaks
  * into another; the profile then sets exactly what it needs. HOME is never overridden so macOS
@@ -62,6 +90,11 @@ export function profileEnv(profile: Profile): Record<string, string | undefined>
   for (const [k, v] of Object.entries(process.env)) {
     if (/^(CLAUDE|ANTHROPIC_|CODEX_HOME$|CURSOR_API_KEY$)/.test(k)) continue;
     env[k] = v;
+  }
+  env.PATH = searchPath();
+  // Keychain-backed logins (Claude, Cursor) look up the account by user name.
+  if (!env.USER || !env.LOGNAME) {
+    try { const u = userInfo().username; env.USER ??= u; env.LOGNAME ??= u; } catch {}
   }
   for (const [k, v] of Object.entries(profile.env ?? {})) {
     if (k === 'HOME') continue; // keep macOS keychain lookups working

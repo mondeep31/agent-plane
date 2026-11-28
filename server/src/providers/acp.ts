@@ -4,7 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import type { Profile } from '@agent-plane/shared';
 import { JsonRpcPeer } from './jsonrpc';
 import { acpContentDiff } from './diff';
-import { asText, attachmentNote, isImage, profileEnv, truncate, type ProviderAdapter, type ProviderSession, type StartOpts } from './types';
+import { asText, attachmentNote, isImage, profileEnv, resolveBin, truncate, type ProviderAdapter, type ProviderSession, type StartOpts } from './types';
 
 function splitCommand(cmd: string): string[] {
   return (cmd.match(/"[^"]*"|'[^']*'|\S+/g) ?? []).map((s) => s.replace(/^["']|["']$/g, ''));
@@ -12,7 +12,8 @@ function splitCommand(cmd: string): string[] {
 
 async function connect(profile: Profile, cwd?: string) {
   if (!profile.command) throw new Error('ACP profile needs a command (e.g. "gemini --experimental-acp")');
-  const peer = JsonRpcPeer.spawn(splitCommand(profile.command), { cwd, env: profileEnv(profile) });
+  const [bin, ...args] = splitCommand(profile.command);
+  const peer = JsonRpcPeer.spawn([resolveBin(bin), ...args], { cwd, env: profileEnv(profile) });
   const init: any = await peer.request('initialize', {
     protocolVersion: 1,
     clientCapabilities: { fs: { readTextFile: true, writeTextFile: true }, terminal: false },

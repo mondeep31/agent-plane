@@ -1,7 +1,7 @@
 // Cursor via `cursor-agent -p --output-format stream-json`, one process per turn, resumed by chat id.
 // Headless Cursor has no interactive approvals: read_only (no --force) or full_access (--force).
 import type { Profile } from '@agent-plane/shared';
-import { attachmentNote, profileEnv, truncate, type ProviderAdapter, type ProviderSession, type StartOpts } from './types';
+import { attachmentNote, profileEnv, resolveBin, truncate, type ProviderAdapter, type ProviderSession, type StartOpts } from './types';
 
 function describeToolCall(tc: any): { name: string; input: string } {
   const key = tc && Object.keys(tc)[0];
@@ -33,7 +33,7 @@ export const cursorAdapter: ProviderAdapter = {
     let chatId = o.resumeId ?? null;
     let mode = o.mode;
     let proc: ReturnType<typeof Bun.spawn> | null = null;
-    const bin = o.profile.command || 'cursor-agent';
+    const bin = resolveBin('cursor-agent', o.profile.command);
 
     return {
       async send(text, atts) {
@@ -90,13 +90,17 @@ export const cursorAdapter: ProviderAdapter = {
   },
 
   async probe(profile: Profile) {
-    const p = Bun.spawn([profile.command || 'cursor-agent', 'status'], { env: profileEnv(profile), stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' });
+    let bin: string;
+    try { bin = resolveBin('cursor-agent', profile.command); } catch (e: any) { return { ok: false, error: e.message }; }
+    const p = Bun.spawn([bin, 'status'], { env: profileEnv(profile), stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' });
     const timer = setTimeout(() => p.kill(), 15000);
     const out = (await new Response(p.stdout).text()).replace(/\x1b\[[0-9;]*[A-Za-z]/g, '');
     await p.exited;
     clearTimeout(timer);
-    const m = out.match(/Logged in as\s+(\S+)/i);
+    if (/not logged in|logged out/i.test(out)) return { ok: false, error: 'Not logged in (run `cursor-agent login`)' };
+    const m = out.match(/Logged in(?: as)?\s+([^\s]+@[^\s]+)/i);
     if (m) return { ok: true, account: m[1] };
+    if (/Logged in/i.test(out)) return { ok: true, account: 'Cursor account' };
     return { ok: false, error: out.trim().split('\n').slice(-2).join(' ') || 'Not logged in (run `cursor-agent login`)' };
   },
 };

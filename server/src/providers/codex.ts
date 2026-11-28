@@ -3,7 +3,7 @@
 import type { ApprovalDecision, LimitWindow, PermissionMode, Profile } from '@agent-plane/shared';
 import { codexChangesDiff } from './diff';
 import { JsonRpcPeer } from './jsonrpc';
-import { attachmentNote, isImage, profileEnv, truncate, type ProviderAdapter, type ProviderSession, type StartOpts } from './types';
+import { attachmentNote, isImage, profileEnv, resolveBin, truncate, type ProviderAdapter, type ProviderSession, type StartOpts } from './types';
 
 const MODES: Record<PermissionMode, { approvalPolicy: string; sandbox: string }> = {
   supervised: { approvalPolicy: 'untrusted', sandbox: 'workspace-write' },
@@ -42,8 +42,7 @@ class CodexServer {
   routes = new Map<string, ThreadRoute>();
 
   constructor(profile: Profile) {
-    const bin = profile.command || 'codex';
-    this.peer = JsonRpcPeer.spawn([bin, 'app-server'], { env: profileEnv(profile) });
+    this.peer = JsonRpcPeer.spawn([resolveBin('codex', profile.command), 'app-server'], { env: profileEnv(profile) });
     this.peer.onNotify = (method, params) => {
       if (method === 'account/rateLimits/updated') {
         const windows = codexWindows(params?.rateLimits);

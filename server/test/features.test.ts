@@ -96,3 +96,19 @@ describe('attachments', () => {
     expect(attachmentNote(undefined)).toBe('');
   });
 });
+
+describe('binary resolution', () => {
+  test('finds agents outside the minimal Finder PATH', async () => {
+    const { resolveBin, searchPath } = await import('../src/providers/types');
+    const saved = process.env.PATH;
+    process.env.PATH = '/usr/bin:/bin:/usr/sbin:/sbin';
+    try {
+      expect(searchPath()).toContain('/.local/bin');
+      expect(resolveBin('sh')).toBe('/bin/sh');
+      expect(() => resolveBin('definitely-not-a-real-agent-cli')).toThrow(/not found on this Mac/);
+      expect(() => resolveBin('claude', '/nope/claude')).toThrow(/not found/);
+    } finally {
+      process.env.PATH = saved;
+    }
+  });
+});
