@@ -9,6 +9,7 @@
   "dependencies": {
     "@agent-plane/shared": "workspace:*",
     "lucide-react": "0.468.0",
+    "marked": "15.0.12",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "zustand": "^5.0.6"
