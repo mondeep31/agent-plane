@@ -109,6 +109,25 @@ export interface ModelOption {
   isDefault?: boolean;
 }
 
+export interface ActivityBucket { sessions: number; tokens: number; costUsd: number }
+/** Sessions and tokens on this account over a window, split by where they ran. */
+export interface ProfileActivity {
+  profileId: string;
+  windowHours: number;
+  terminal: ActivityBucket;
+  agentPlane: ActivityBucket;
+  lastTerminalAt: number | null;
+  updatedAt: number;
+}
+
+export interface Settings {
+  projectsDir: string;
+  defaultProfileId: string | null;
+  defaultMode: PermissionMode | null;
+  /** How often to refresh plan limits in the background, in minutes (0 = off). */
+  usageRefreshMins: number;
+}
+
 export interface ProviderCaps {
   fork: 'native' | 'handoff';
   modes: PermissionMode[];
@@ -117,7 +136,7 @@ export interface ProviderCaps {
 
 // ---------- RPC ----------
 export interface RpcMethods {
-  'state.get': { params: {}; result: { profiles: Profile[]; workspaces: Workspace[]; threads: Thread[]; caps: Record<ProviderKind, ProviderCaps>; limits: Record<string, ProfileUsage> } };
+  'state.get': { params: {}; result: { profiles: Profile[]; workspaces: Workspace[]; threads: Thread[]; caps: Record<ProviderKind, ProviderCaps>; limits: Record<string, ProfileUsage>; settings: Settings } };
   'profile.upsert': { params: Omit<Profile, 'id'> & { id?: string }; result: Profile };
   'profile.delete': { params: { id: string }; result: {} };
   'profile.probe': { params: { id: string }; result: { ok: boolean; account?: string; error?: string } };
@@ -146,12 +165,26 @@ export interface RpcMethods {
   'fs.home': { params: {}; result: { home: string; projectsDir: string; githubLogin: string | null } };
   'fs.reveal': { params: { path: string }; result: {} };
   'settings.setProjectsDir': { params: { path: string }; result: { projectsDir: string } };
+  'settings.get': { params: {}; result: Settings };
+  'profile.activity': { params: { id: string; windowHours?: number }; result: ProfileActivity | null };
+  'settings.update': { params: Partial<Settings>; result: Settings };
   'profile.limits': { params: { id: string }; result: ProfileUsage | null };
   'search': { params: { query: string; workspaceId?: string }; result: SearchHit[] };
+  'search.files': { params: { query: string; workspaceId?: string }; result: FileHit[] };
 }
 export interface SearchHit {
   threadId: string;
   seq: number | null; // null = title match
+  snippet: string;
+  /** Where the match is: thread title, a message, or tool activity (commands, output, diffs). */
+  kind?: 'title' | 'message' | 'tool';
+}
+
+/** A match in a project's files on disk. */
+export interface FileHit {
+  workspaceId: string;
+  path: string; // relative to the workspace folder
+  line: number | null; // null = file name match
   snippet: string;
 }
 
@@ -164,4 +197,5 @@ export type ServerMsg =
   | { push: 'thread'; data: Thread }
   | { push: 'thread_deleted'; data: { id: string } }
   | { push: 'state'; data: { profiles: Profile[]; workspaces: Workspace[] } }
-  | { push: 'limits'; data: { profileId: string; usage: ProfileUsage } };
+  | { push: 'limits'; data: { profileId: string; usage: ProfileUsage } }
+  | { push: 'settings'; data: Settings };
