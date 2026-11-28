@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>agent-plane</title>
+<style>
+  :root { --bg:#000; --fg:#ededed; --muted:#9a9a9a; --faint:#5c5c5c; --line:rgba(255,255,255,.08); --input:rgba(255,255,255,.12); --card:#111; --error:#f87171; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Inter", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  main { min-height: 100%; display: flex; flex-direction: column; justify-content: center; padding: max(24px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom)); max-width: 440px; margin: 0 auto; }
+  .logo { width: 44px; height: 44px; border-radius: 12px; margin-bottom: 20px; }
+  h1 { font-size: 26px; line-height: 1.2; font-weight: 400; letter-spacing: -.03em; margin: 0 0 8px; }
+  p { color: var(--muted); font-size: 14px; margin: 0 0 20px; }
+  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  textarea { width: 100%; min-height: 96px; resize: none; background: var(--card); color: var(--fg); border: 1px solid var(--input); border-radius: 14px; padding: 12px 14px; font: 14px/1.45 ui-monospace, "SF Mono", Menlo, monospace; outline: none; }
+  textarea:focus { border-color: rgba(255,255,255,.3); }
+  button { width: 100%; height: 46px; margin-top: 14px; border: 0; border-radius: 999px; background: var(--fg); color: var(--bg); font: 600 15px system-ui, sans-serif; }
+  button:disabled { opacity: .4; }
+  .err { color: var(--error); font-size: 13px; min-height: 20px; margin-top: 10px; }
+  .help { color: var(--faint); font-size: 12px; margin-top: 28px; line-height: 1.6; }
+  .help b { color: var(--muted); font-weight: 500; }
+</style>
+</head>
+<body>
+<main>
+  <img class="logo" src="icon.svg" alt="">
+  <h1>Connect to your Mac</h1>
+  <p>Paste the pairing link from agent-plane on your Mac. You only do this once.</p>
+  <label for="link">Pairing link</label>
+  <textarea id="link" placeholder="https://control.example.com/pair?t=…" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
+  <button id="go" disabled>Connect</button>
+  <div class="err" id="err"></div>
+  <div class="help">
+    On your Mac: click the agent-plane menu-bar icon → <b>Connect phone…</b>, then copy the link under the QR code.<br>
+    You'll sign in to Cloudflare Access once if your Mac uses it.
+  </div>
+</main>
+<script>
+  const KEY = 'agent-plane:server';
+  const el = (id) => document.getElementById(id);
+  const parse = (v) => {
+    try {
+      const u = new URL(v.trim());
+      if (u.protocol !== 'https:') return { err: 'Use the https:// link from the Connect phone page.' };
+      if (u.pathname !== '/pair' || !u.searchParams.get('t')) return { err: 'That isn’t a pairing link. It should end in /pair?t=…' };
+      return { url: u };
+    } catch { return { err: v.trim() ? 'That doesn’t look like a link.' : '' }; }
+  };
+  const go = (pairUrl, origin) => {
+    try { localStorage.setItem(KEY, origin); } catch {}
+    location.replace(pairUrl);
+  };
+  // Already paired: open the Mac directly (the server keeps this device signed in by cookie).
+  try {
+    const saved = localStorage.getItem(KEY);
+    if (saved && !location.hash.includes('reset')) location.replace(saved + '/');
+  } catch {}
+  el('link').addEventListener('input', (e) => {
+    const r = parse(e.target.value);
+    el('go').disabled = !r.url;
+    el('err').textContent = r.err || '';
+  });
+  el('go').addEventListener('click', () => {
+    const r = parse(el('link').value);
+    if (r.url) go(r.url.href, r.url.origin);
+  });
+</script>
+</body>
+</html>
