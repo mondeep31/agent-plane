@@ -22,6 +22,36 @@ export interface Workspace {
   createdAt: number;
 }
 
+/** Context-window fill for a thread, from the provider's own token accounting. */
+export interface ContextUsage {
+  used: number; // tokens currently in context
+  max: number | null; // model context window
+  costUsd?: number | null; // cumulative estimated session cost (Claude only)
+  model?: string | null;
+  updatedAt: number;
+}
+
+/** One plan rate-limit window (e.g. Claude 5-hour, Codex primary). */
+export interface LimitWindow {
+  label: string; // "5-hour", "Weekly", …
+  usedPercent: number; // 0–100
+  resetsAt: number | null; // ms epoch
+}
+
+export interface ProfileUsage {
+  plan?: string | null;
+  windows: LimitWindow[];
+  updatedAt: number;
+}
+
+export interface Attachment {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+  path: string; // absolute path on the Mac
+}
+
 export interface Thread {
   id: string;
   workspaceId: string;
@@ -34,17 +64,18 @@ export interface Thread {
   settledAt: number | null;
   permissionMode: PermissionMode;
   lastLine: string;
+  usage: ContextUsage | null;
   createdAt: number;
   updatedAt: number;
 }
 
 // Normalized timeline events, persisted in `events`.
 export type AgentEvent =
-  | { type: 'user'; text: string }
+  | { type: 'user'; text: string; attachments?: Attachment[] }
   | { type: 'text_delta'; id: string; text: string }
   | { type: 'text'; id: string; text: string } // final assistant message (replaces deltas with same id)
   | { type: 'reasoning'; id: string; text: string }
-  | { type: 'tool_call'; id: string; name: string; input: string }
+  | { type: 'tool_call'; id: string; name: string; input: string; diff?: string } // diff: unified diff for file edits
   | { type: 'tool_result'; id: string; output: string; isError?: boolean }
   | { type: 'approval_request'; id: string; kind: string; title: string; detail: string }
   | { type: 'approval_resolved'; id: string; decision: ApprovalDecision }
@@ -68,15 +99,15 @@ export interface ProviderCaps {
 
 // ---------- RPC ----------
 export interface RpcMethods {
-  'state.get': { params: {}; result: { profiles: Profile[]; workspaces: Workspace[]; threads: Thread[]; caps: Record<ProviderKind, ProviderCaps> } };
+  'state.get': { params: {}; result: { profiles: Profile[]; workspaces: Workspace[]; threads: Thread[]; caps: Record<ProviderKind, ProviderCaps>; limits: Record<string, ProfileUsage> } };
   'profile.upsert': { params: Omit<Profile, 'id'> & { id?: string }; result: Profile };
   'profile.delete': { params: { id: string }; result: {} };
   'profile.probe': { params: { id: string }; result: { ok: boolean; account?: string; error?: string } };
   'profile.detect': { params: {}; result: Omit<Profile, 'id'>[] };
   'workspace.upsert': { params: Omit<Workspace, 'id' | 'createdAt'> & { id?: string }; result: Workspace };
   'workspace.delete': { params: { id: string }; result: {} };
-  'thread.create': { params: { workspaceId: string; profileId: string; text: string; permissionMode?: PermissionMode }; result: Thread };
-  'thread.send': { params: { threadId: string; text: string }; result: {} };
+  'thread.create': { params: { workspaceId: string; profileId: string; text: string; attachments?: Attachment[]; permissionMode?: PermissionMode }; result: Thread };
+  'thread.send': { params: { threadId: string; text: string; attachments?: Attachment[] }; result: {} };
   'thread.interrupt': { params: { threadId: string }; result: {} };
   'thread.respond': { params: { threadId: string; approvalId: string; decision: ApprovalDecision }; result: {} };
   'thread.fork': { params: { threadId: string; atSeq: number; profileId?: string }; result: Thread };
@@ -87,7 +118,15 @@ export interface RpcMethods {
   'thread.subscribe': { params: { threadId: string; afterSeq: number }; result: { events: StoredEvent[] } };
   'thread.unsubscribe': { params: { threadId: string }; result: {} };
   'fs.list': { params: { path: string }; result: { path: string; dirs: string[] } };
+  'profile.limits': { params: { id: string }; result: ProfileUsage | null };
+  'search': { params: { query: string; workspaceId?: string }; result: SearchHit[] };
 }
+export interface SearchHit {
+  threadId: string;
+  seq: number | null; // null = title match
+  snippet: string;
+}
+
 export type Method = keyof RpcMethods;
 
 export type ClientMsg = { id: number; method: Method; params: any };
@@ -96,4 +135,5 @@ export type ServerMsg =
   | { push: 'event'; data: StoredEvent }
   | { push: 'thread'; data: Thread }
   | { push: 'thread_deleted'; data: { id: string } }
-  | { push: 'state'; data: { profiles: Profile[]; workspaces: Workspace[] } };
+  | { push: 'state'; data: { profiles: Profile[]; workspaces: Workspace[] } }
+  | { push: 'limits'; data: { profileId: string; usage: ProfileUsage } };
