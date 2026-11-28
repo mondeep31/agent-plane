@@ -1,7 +1,9 @@
 // Claude Code via the official Agent SDK. Each profile = its own CLAUDE_CONFIG_DIR.
 import { query, type CanUseTool, type PermissionMode as ClaudeMode, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
-import type { PermissionMode } from '@agent-plane/shared';
-import { asText, profileEnv, truncate, type ProviderAdapter, type ProviderSession, type StartOpts } from './types';
+import { readFile } from 'node:fs/promises';
+import type { Attachment, LimitWindow, PermissionMode, Profile } from '@agent-plane/shared';
+import { claudeToolDiff } from './diff';
+import { asText, attachmentNote, isImage, profileEnv, truncate, type ProviderAdapter, type ProviderSession, type StartOpts } from './types';
 
 const MODE_MAP: Record<PermissionMode, ClaudeMode> = {
   supervised: 'default',
@@ -29,6 +31,50 @@ class InputQueue implements AsyncIterable<SDKUserMessage> {
       },
     };
   }
+}
+
+const WINDOW_LABEL: Record<string, string> = {
+  five_hour: '5-hour', seven_day: 'Weekly', seven_day_opus: 'Weekly (Opus)', seven_day_sonnet: 'Weekly (Sonnet)', overage: 'Extra usage',
+};
+
+/** rate_limit_event.unifiedWindows → windows. Utilization there is a 0–1 fraction. */
+function windowsFromEvent(info: any): LimitWindow[] {
+  const w = info?.unifiedWindows;
+  if (!w || typeof w !== 'object') {
+    if (info?.rateLimitType && typeof info.utilization === 'number')
+      return [{ label: WINDOW_LABEL[info.rateLimitType] ?? info.rateLimitType, usedPercent: Math.round(info.utilization * 100), resetsAt: info.resetsAt ? info.resetsAt * 1000 : null }];
+    return [];
+  }
+  return Object.entries(w)
+    .filter(([, v]: any) => v && typeof v.utilization === 'number')
+    .map(([k, v]: any) => ({ label: WINDOW_LABEL[k] ?? k, usedPercent: Math.round(v.utilization * 100), resetsAt: v.resetsAt ? v.resetsAt * 1000 : null }));
+}
+
+/** usage() response → windows. Utilization there is already a 0–100 percentage. */
+function windowsFromUsage(rl: any): LimitWindow[] {
+  if (!rl) return [];
+  return Object.keys(WINDOW_LABEL)
+    .filter((k) => rl[k] && typeof rl[k].utilization === 'number')
+    .map((k) => ({ label: WINDOW_LABEL[k], usedPercent: Math.round(rl[k].utilization), resetsAt: rl[k].resets_at ? Date.parse(rl[k].resets_at) : null }));
+}
+
+async function userContent(text: string, atts?: Attachment[]) {
+  const images = (atts ?? []).filter(isImage);
+  if (!images.length) return text + attachmentNote(atts);
+  const blocks: any[] = [];
+  for (const a of images) {
+    const data = (await readFile(a.path)).toString('base64');
+    blocks.push({ type: 'image', source: { type: 'base64', media_type: a.mime === 'image/jpg' ? 'image/jpeg' : a.mime, data } });
+  }
+  blocks.push({ type: 'text', text: (text || 'See the attached image.') + attachmentNote(atts, isImage) });
+  return blocks;
+}
+
+/** One-line summary for the work log; full input stays available on expand. */
+function toolInputSummary(name: string, input: any): string {
+  if (name === 'Bash') return String(input?.command ?? '');
+  if (input?.file_path && (name === 'Edit' || name === 'MultiEdit' || name === 'Write' || name === 'Read')) return String(input.file_path);
+  return truncate(JSON.stringify(input, null, 2));
 }
 
 function describeTool(name: string, input: Record<string, unknown>): { title: string; detail: string } {
@@ -104,7 +150,7 @@ export const claudeAdapter: ProviderAdapter = {
             if (block.type === 'text') o.cb.emit({ type: 'text', id: `${m.message.id}:${i}`, text: block.text });
             else if (block.type === 'thinking' && block.thinking) o.cb.emit({ type: 'reasoning', id: `${m.message.id}:${i}`, text: block.thinking });
             else if (block.type === 'tool_use')
-              o.cb.emit({ type: 'tool_call', id: block.id, name: block.name, input: truncate(JSON.stringify(block.input, null, 2)) });
+              o.cb.emit({ type: 'tool_call', id: block.id, name: block.name, input: toolInputSummary(block.name, block.input), diff: claudeToolDiff(block.name, block.input) });
           }
           return;
         }
@@ -117,23 +163,55 @@ export const claudeAdapter: ProviderAdapter = {
                 o.cb.emit({ type: 'tool_result', id: block.tool_use_id, output: truncate(asText(block.content)), isError: !!block.is_error });
           return;
         }
+        case 'rate_limit_event': {
+          const windows = windowsFromEvent((m as any).rate_limit_info);
+          if (windows.length) o.cb.setLimits({ windows });
+          return;
+        }
         case 'result': {
           if (m.subtype !== 'success') o.cb.emit({ type: 'error', message: (m as any).errors?.join('\n') || m.subtype });
           o.cb.emit({ type: 'turn_end', reason: m.subtype, ref: lastUuid });
+          const cost = (m as any).total_cost_usd ?? null;
+          const mu = Object.entries(((m as any).modelUsage ?? {}) as Record<string, any>);
+          // The main loop model is the one doing most of the work; helper models (e.g. Haiku for titles) cost less.
+          const main = mu.sort((a, b) => (b[1].costUSD ?? 0) - (a[1].costUSD ?? 0))[0];
+          // Exact fill comes from the CLI's own context accounting.
+          q.getContextUsage({ detail: 'summary' }).then(
+            (c) => o.cb.setUsage({ used: c.totalTokens, max: c.maxTokens || main?.[1].contextWindow || null, costUsd: cost, model: main?.[0] ?? null }),
+            () => { if (main) o.cb.setUsage({ used: 0, max: main[1].contextWindow ?? null, costUsd: cost, model: main[0] }); },
+          );
           return;
         }
       }
     }
 
     return {
-      async send(text) {
+      async send(text, atts) {
         o.cb.emit({ type: 'turn_start' });
-        input.push({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null } as SDKUserMessage);
+        input.push({ type: 'user', message: { role: 'user', content: await userContent(text, atts) }, parent_tool_use_id: null } as SDKUserMessage);
       },
       async interrupt() { await q.interrupt(); },
       async setMode(mode) { await q.setPermissionMode(MODE_MAP[mode]); },
       async close() { input.end(); q.close(); },
     };
+  },
+
+  async limits(profile: Profile) {
+    const input = new InputQueue();
+    const q = query({ prompt: input, options: { env: profileEnv(profile), ...(profile.command ? { pathToClaudeCodeExecutable: profile.command } : {}) } });
+    try {
+      const u: any = await Promise.race([
+        (q as any).usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }),
+        new Promise<never>((_, rej) => setTimeout(() => rej(new Error('timed out')), 20000)),
+      ]);
+      if (!u?.rate_limits_available) return { plan: u?.subscription_type ?? null, windows: [] };
+      return { plan: u.subscription_type ?? null, windows: windowsFromUsage(u.rate_limits) };
+    } catch {
+      return null;
+    } finally {
+      input.end();
+      q.close();
+    }
   },
 
   async probe(profile) {
