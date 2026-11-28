@@ -1,12 +1,16 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { AgentEvent, PermissionMode, StoredEvent } from '@agent-plane/shared';
+import {
+  ArrowUp, Check, ChevronRight, CircleAlert, FilePen, GitBranch, Globe, Info, Loader2, MoreHorizontal,
+  Pencil, RotateCcw, ShieldAlert, Square, SquareTerminal, Trash2, Wrench, X,
+} from 'lucide-react';
+import type { PermissionMode, StoredEvent } from '@agent-plane/shared';
 import { act, subscribe, unsubscribe, useStore } from '../store';
-import { Button, MODE_LABEL, ProfileChip, StatusPill, TopBar, useProfile } from '../ui';
+import { Button, Header, Menu, MenuItem, MenuLabel, MODE_LABEL, ProfileTag, selectCls, StatusLabel, useProfile } from '../ui';
 import { rpc } from '../ws';
 
 type Item =
   | { kind: 'user'; seq: number; text: string }
-  | { kind: 'assistant'; seq: number; id: string; text: string; final: boolean }
+  | { kind: 'assistant'; seq: number; id: string; text: string }
   | { kind: 'reasoning'; seq: number; text: string }
   | { kind: 'tool'; seq: number; id: string; name: string; input: string; output?: string; isError?: boolean }
   | { kind: 'approval'; seq: number; id: string; title: string; detail: string; decision?: string }
@@ -22,16 +26,11 @@ function fold(events: StoredEvent[]): Item[] {
   for (const { seq, event: e } of events) {
     switch (e.type) {
       case 'user': items.push({ kind: 'user', seq, text: e.text }); break;
-      case 'text_delta': {
-        const cur = byText.get(e.id);
-        if (cur) { cur.text += e.text; cur.seq = seq; }
-        else { const it = { kind: 'assistant' as const, seq, id: e.id, text: e.text, final: false }; byText.set(e.id, it); items.push(it); }
-        break;
-      }
+      case 'text_delta':
       case 'text': {
         const cur = byText.get(e.id);
-        if (cur) { cur.text = e.text; cur.final = true; cur.seq = seq; }
-        else { const it = { kind: 'assistant' as const, seq, id: e.id, text: e.text, final: true }; byText.set(e.id, it); items.push(it); }
+        if (cur) { cur.text = e.type === 'text' ? e.text : cur.text + e.text; cur.seq = seq; }
+        else { const it = { kind: 'assistant' as const, seq, id: e.id, text: e.text }; byText.set(e.id, it); items.push(it); }
         break;
       }
       case 'reasoning': items.push({ kind: 'reasoning', seq, text: e.text }); break;
@@ -47,99 +46,188 @@ function fold(events: StoredEvent[]): Item[] {
   return items;
 }
 
+/** Group consecutive tool calls into one collapsible "work" block, like T3's work log. */
+type Block = { kind: 'item'; item: Item } | { kind: 'work'; tools: Extract<Item, { kind: 'tool' }>[] };
+function blocks(items: Item[]): Block[] {
+  const out: Block[] = [];
+  for (const it of items) {
+    if (it.kind === 'tool') {
+      const last = out[out.length - 1];
+      if (last?.kind === 'work') last.tools.push(it);
+      else out.push({ kind: 'work', tools: [it] });
+    } else out.push({ kind: 'item', item: it });
+  }
+  return out;
+}
+
 export function ThreadView({ id }: { id: string }) {
   const { go, caps } = useStore();
   const t = useStore((s) => s.threads[id]);
+  const ws = useStore((s) => (t ? s.workspaces.find((w) => w.id === t.workspaceId) : undefined));
   const events = useStore((s) => s.events[id]) ?? EMPTY;
   const profile = useProfile(t?.profileId);
   const parent = useStore((s) => (t?.parentThreadId ? s.threads[t.parentThreadId] : undefined));
-  const items = useMemo(() => fold(events), [events]);
+  const list = useMemo(() => blocks(fold(events)), [events]);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
-  const [menu, setMenu] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => { subscribe(id).catch(() => {}); return () => unsubscribe(id); }, [id]);
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [items]);
+  }, [list]);
 
-  if (!t) return <div className="p-6 text-muted">Thread not found.</div>;
+  if (!t) return <div className="p-6 text-[13px] text-muted-foreground">Thread not found.</div>;
   const modes = (profile && caps[profile.provider]?.modes) || [];
   const note = profile && caps[profile.provider]?.note;
   const busy = t.status === 'running' || t.status === 'awaiting_approval';
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <TopBar
+      <Header
         back={() => go({ name: 'workspace', id: t.workspaceId })}
-        title={<span className="flex items-center gap-2"><span className="truncate">{t.title}</span></span>}
+        title={renaming ? (
+          <form onSubmit={(e) => { e.preventDefault(); const v = new FormData(e.currentTarget).get('title') as string; if (v?.trim()) act(rpc('thread.rename', { threadId: id, title: v.trim() })); setRenaming(false); }}>
+            <input id="thread-title" name="title" autoFocus defaultValue={t.title} onBlur={() => setRenaming(false)}
+              className="h-7 w-full rounded-md border border-input bg-popover px-2 text-[13px] outline-none" />
+          </form>
+        ) : t.title}
+        subtitle={<span className="inline-flex items-center gap-1.5">{ws?.name}{parent && <><span>·</span><button className="inline-flex items-center gap-1 hover:text-foreground" onClick={() => go({ name: 'thread', id: parent.id })}><GitBranch className="size-3" />{parent.title}</button></>}</span>}
         right={
-          <div className="relative flex items-center gap-1">
-            <StatusPill t={t} />
-            <Button kind="ghost" aria-label="Thread menu" onClick={() => setMenu((v) => !v)}>•••</Button>
-            {menu && (
-              <div className="absolute top-10 right-0 z-20 flex w-48 flex-col rounded-lg border border-line bg-panel p-1 text-sm shadow-lg" onClick={() => setMenu(false)}>
-                <button className="rounded px-3 py-2 text-left hover:bg-sunken" onClick={() => act(rpc('thread.settle', { threadId: id, settled: !t.settledAt }))}>{t.settledAt ? 'Unsettle' : 'Mark settled'}</button>
-                <button className="rounded px-3 py-2 text-left hover:bg-sunken" onClick={async () => {
-                  const title = window.prompt?.('Rename thread', t.title);
-                  if (title) act(rpc('thread.rename', { threadId: id, title }));
-                }}>Rename</button>
-                <button className="rounded px-3 py-2 text-left text-danger hover:bg-sunken" onClick={async () => {
-                  if (window.confirm?.('Delete this thread?')) { await act(rpc('thread.delete', { threadId: id })); go({ name: 'workspace', id: t.workspaceId }); }
-                }}>Delete</button>
-              </div>
-            )}
+          <div className="flex items-center gap-1">
+            <span className="hidden sm:inline-flex"><StatusLabel t={t} /></span>
+            <Button variant="outline" size="sm" className="hidden sm:inline-flex" onClick={() => act(rpc('thread.settle', { threadId: id, settled: !t.settledAt }))}>
+              {t.settledAt ? <><RotateCcw className="!size-3.5" />Unsettle</> : <><Check className="!size-3.5" />Settle</>}
+            </Button>
+            <Menu trigger={(tg) => <Button variant="ghost-muted" size="icon" aria-label="Thread menu" onClick={tg}><MoreHorizontal /></Button>}>
+              {(close) => (
+                <>
+                  <MenuItem onClick={() => { close(); act(rpc('thread.settle', { threadId: id, settled: !t.settledAt })); }}>
+                    {t.settledAt ? <><RotateCcw />Unsettle</> : <><Check />Mark settled</>}
+                  </MenuItem>
+                  <MenuItem onClick={() => { close(); setRenaming(true); }}><Pencil />Rename</MenuItem>
+                  <MenuItem danger onClick={() => { close(); setConfirmDelete(true); }}><Trash2 />Delete thread</MenuItem>
+                </>
+              )}
+            </Menu>
           </div>
         }
       />
-      <div className="gutter flex flex-wrap items-center gap-2 border-b border-line py-1.5 text-xs">
-        <ProfileChip profile={profile} />
-        <select id="thread-mode" aria-label="Permissions" className="rounded-md border border-line bg-panel px-1.5 py-0.5" value={t.permissionMode}
-          onChange={(e) => act(rpc('thread.setMode', { threadId: id, mode: e.target.value as PermissionMode }))}>
-          {modes.map((m) => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}
-        </select>
-        {parent && <button className="truncate text-muted underline-offset-2 hover:underline" onClick={() => go({ name: 'thread', id: parent.id })}>⑂ from {parent.title}</button>}
-        {t.settledAt && <span className="rounded-full bg-sunken px-2 py-0.5 text-muted">Settled</span>}
-      </div>
-      {note && <div className="gutter bg-sunken py-1 text-xs text-muted">{note}</div>}
+      {confirmDelete && (
+        <div className="gutter border-b border-border bg-error-surface py-2">
+          <div className="lane flex flex-wrap items-center gap-2 text-[13px]">
+            <span className="flex-1 text-error">Delete this thread and its history?</span>
+            <Button variant="destructive" size="sm" onClick={async () => { await act(rpc('thread.delete', { threadId: id })); go({ name: 'workspace', id: t.workspaceId }); }}>Delete</Button>
+            <Button variant="ghost-muted" size="sm" onClick={() => setConfirmDelete(false)}>Cancel</Button>
+          </div>
+        </div>
+      )}
 
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto"
         onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }}>
-        <div className="gutter mx-auto flex max-w-3xl flex-col gap-3 py-4">
-          {items.map((it, i) => <ItemView key={`${it.kind}-${i}`} it={it} threadId={id} />)}
-          {t.status === 'running' && <div className="dot-pulse text-sm text-accent">Working…</div>}
+        <div className="gutter lane flex flex-col gap-4 py-4">
+          {list.map((b, i) => b.kind === 'work'
+            ? <WorkGroup key={`w${b.tools[0].seq}`} tools={b.tools} />
+            : <ItemView key={`${b.item.kind}${b.item.seq}-${i}`} it={b.item} threadId={id} />)}
+          {t.status === 'running' && <div className="shimmer text-[13px]">Working…</div>}
         </div>
       </div>
-      <Composer threadId={id} busy={busy} />
+
+      <Composer threadId={id} busy={busy}
+        footer={
+          <>
+            <ProfileTag profile={profile} className="px-1.5" />
+            <select id="thread-mode" aria-label="Permissions" className={selectCls} value={t.permissionMode}
+              onChange={(e) => act(rpc('thread.setMode', { threadId: id, mode: e.target.value as PermissionMode }))}>
+              {modes.map((m) => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}
+            </select>
+          </>
+        }
+        note={note}
+      />
     </div>
   );
 }
 const EMPTY: StoredEvent[] = [];
 
-function ForkButton({ threadId, seq }: { threadId: string; seq: number }) {
-  const { profiles, go } = useStore();
+function toolIcon(name: string) {
+  const n = name.toLowerCase();
+  if (n === 'bash' || n === 'shell' || n.includes('terminal') || n.includes('command')) return SquareTerminal;
+  if (n.includes('edit') || n.includes('write') || n.includes('patch')) return FilePen;
+  if (n.includes('web') || n.includes('fetch') || n.includes('search')) return Globe;
+  return Wrench;
+}
+
+function WorkGroup({ tools }: { tools: Extract<Item, { kind: 'tool' }>[] }) {
+  const running = tools.some((t) => t.output === undefined);
+  const failed = tools.filter((t) => t.isError).length;
   const [open, setOpen] = useState(false);
+  return (
+    <div className="flex flex-col">
+      <button onClick={() => setOpen((v) => !v)} className="flex items-center gap-1.5 self-start rounded-md py-0.5 text-xs text-muted-foreground hover:text-foreground">
+        <ChevronRight className={`size-3.5 transition-transform ${open ? 'rotate-90' : ''}`} />
+        {running ? <span className="shimmer">Working</span> : <span>{tools.length} tool {tools.length === 1 ? 'call' : 'calls'}</span>}
+        {failed > 0 && <span className="text-error">· {failed} failed</span>}
+      </button>
+      {open && (
+        <div className="mt-1.5 ml-1.5 flex flex-col border-l border-border pl-3">
+          {tools.map((t) => <ToolRow key={t.id} t={t} />)}
+        </div>
+      )}
+      {!open && running && <ToolRow t={tools[tools.length - 1]} compact />}
+    </div>
+  );
+}
+
+function ToolRow({ t, compact }: { t: Extract<Item, { kind: 'tool' }>; compact?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const Icon = toolIcon(t.name);
+  return (
+    <div className={compact ? 'mt-1 ml-5' : ''}>
+      <button onClick={() => setOpen((v) => !v)} className="flex w-full min-w-0 items-center gap-2 py-1 text-left text-xs text-muted-foreground hover:text-foreground">
+        <Icon className="size-3.5 shrink-0" />
+        <span className="shrink-0 font-medium text-foreground/80">{t.name}</span>
+        <span className="min-w-0 flex-1 truncate font-mono text-2xs">{t.input.split('\n')[0]}</span>
+        {t.output === undefined ? <Loader2 className="size-3.5 shrink-0 animate-spin" />
+          : t.isError ? <X className="size-3.5 shrink-0 text-error" /> : <Check className="size-3.5 shrink-0 text-success" />}
+      </button>
+      {open && (
+        <div className="my-1 overflow-hidden rounded-lg border border-border bg-card">
+          <pre className="max-h-64 overflow-auto px-3 py-2 font-mono text-2xs whitespace-pre-wrap">{t.input}</pre>
+          {t.output !== undefined && <pre className={`max-h-64 overflow-auto border-t border-border px-3 py-2 font-mono text-2xs whitespace-pre-wrap ${t.isError ? 'text-error' : 'text-muted-foreground'}`}>{t.output}</pre>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BranchMenu({ threadId, seq }: { threadId: string; seq: number }) {
+  const { profiles, go } = useStore();
   const fork = async (profileId?: string) => {
-    setOpen(false);
     const f = await act(rpc('thread.fork', { threadId, atSeq: seq, profileId }));
     if (f) go({ name: 'thread', id: f.id });
   };
   return (
-    <span className="relative">
-      <button className="text-xs text-muted hover:text-fg" onClick={() => setOpen((v) => !v)}>⑂ Branch from here</button>
-      {open && (
-        <div className="absolute bottom-6 left-0 z-20 flex w-56 flex-col rounded-lg border border-line bg-panel p-1 text-sm shadow-lg">
-          <button className="rounded px-3 py-2 text-left hover:bg-sunken" onClick={() => fork()}>Same profile</button>
-          <div className="px-3 pt-1 text-[11px] tracking-wider text-muted uppercase">Continue with</div>
+    <Menu align="start" side="top" trigger={(t) => (
+      <button onClick={t} className="flex items-center gap-1 rounded px-1 py-0.5 text-2xs text-muted-foreground opacity-60 hover:bg-accent hover:text-foreground hover:opacity-100">
+        <GitBranch className="size-3" /> Branch from here
+      </button>
+    )}>
+      {(close) => (
+        <>
+          <MenuItem onClick={() => { close(); fork(); }}><GitBranch />Same profile</MenuItem>
+          <div className="my-1 border-t border-border" />
+          <MenuLabel>Continue with</MenuLabel>
           {profiles.map((p) => (
-            <button key={p.id} className="flex items-center gap-2 rounded px-3 py-1.5 text-left hover:bg-sunken" onClick={() => fork(p.id)}>
-              <span className="h-2 w-2 rounded-full" style={{ background: p.color }} />{p.name}
-            </button>
+            <MenuItem key={p.id} onClick={() => { close(); fork(p.id); }}>
+              <span className="mx-1 size-1.5 rounded-full" style={{ background: p.color }} />{p.name}
+            </MenuItem>
           ))}
-        </div>
+        </>
       )}
-    </span>
+    </Menu>
   );
 }
 
@@ -147,56 +235,49 @@ function ItemView({ it, threadId }: { it: Item; threadId: string }) {
   const [open, setOpen] = useState(false);
   switch (it.kind) {
     case 'user':
-      return <div className="prose-msg self-end rounded-2xl rounded-br-md bg-accent px-3.5 py-2 text-accent-fg" style={{ maxWidth: '85%' }}>{it.text}</div>;
+      return <div className="prose-msg max-w-[85%] self-end rounded-2xl rounded-br-md bg-message px-3.5 py-2 text-[14px]">{it.text}</div>;
     case 'assistant':
-      return <div className="prose-msg"><Markdownish text={it.text} /></div>;
+      return <div className="prose-msg text-[14px]"><Markdownish text={it.text} /></div>;
     case 'reasoning':
       return (
-        <button onClick={() => setOpen((v) => !v)} className="text-left text-xs text-muted">
-          {open ? <div className="prose-msg italic">{it.text}</div> : '▸ Thinking'}
+        <button onClick={() => setOpen((v) => !v)} className="flex flex-col items-start gap-1 text-left text-xs text-muted-foreground hover:text-foreground">
+          <span className="flex items-center gap-1.5"><ChevronRight className={`size-3.5 transition-transform ${open ? 'rotate-90' : ''}`} />Thought</span>
+          {open && <div className="prose-msg ml-5 border-l border-border pl-3 text-muted-foreground">{it.text}</div>}
         </button>
-      );
-    case 'tool':
-      return (
-        <div className={`rounded-lg border text-sm ${it.isError ? 'border-danger/40' : 'border-line'} bg-panel`}>
-          <button onClick={() => setOpen((v) => !v)} className="flex w-full min-w-0 items-center gap-2 px-3 py-2 text-left">
-            <span className="font-mono text-xs text-muted">{it.name}</span>
-            <span className="min-w-0 flex-1 truncate font-mono text-xs">{it.input.split('\n')[0]}</span>
-            <span className={`text-xs ${it.output === undefined ? 'dot-pulse text-accent' : it.isError ? 'text-danger' : 'text-ok'}`}>
-              {it.output === undefined ? '…' : it.isError ? 'failed' : 'done'}
-            </span>
-          </button>
-          {open && (
-            <div className="border-t border-line">
-              <pre className="max-h-72 overflow-auto px-3 py-2 font-mono text-xs whitespace-pre-wrap">{it.input}</pre>
-              {it.output !== undefined && <pre className="max-h-72 overflow-auto border-t border-line bg-sunken px-3 py-2 font-mono text-xs whitespace-pre-wrap">{it.output}</pre>}
-            </div>
-          )}
-        </div>
       );
     case 'approval':
       return <ApprovalCard it={it} threadId={threadId} />;
     case 'note':
-      return <div className={`rounded-lg px-3 py-2 text-sm ${it.tone === 'error' ? 'bg-danger/10 text-danger' : 'bg-sunken text-muted'}`}>{it.text}</div>;
+      return (
+        <div className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-xs ${it.tone === 'error' ? 'border-error/25 bg-error-surface text-error' : 'border-border text-muted-foreground'}`}>
+          {it.tone === 'error' ? <CircleAlert className="mt-px size-3.5 shrink-0" /> : <Info className="mt-px size-3.5 shrink-0" />}
+          <span className="min-w-0 break-words">{it.text}</span>
+        </div>
+      );
     case 'turn_end':
-      return <div className="-mt-1"><ForkButton threadId={threadId} seq={it.seq} /></div>;
+      return <div className="-mt-2"><BranchMenu threadId={threadId} seq={it.seq} /></div>;
+    default:
+      return null;
   }
 }
 
 function ApprovalCard({ it, threadId }: { it: Extract<Item, { kind: 'approval' }>; threadId: string }) {
   const respond = (decision: 'allow' | 'allow_session' | 'deny') => act(rpc('thread.respond', { threadId, approvalId: it.id, decision }));
-  const label = { allow: 'Allowed', allow_session: 'Allowed for session', deny: 'Denied' } as Record<string, string>;
+  const label: Record<string, string> = { allow: 'Allowed once', allow_session: 'Allowed for this session', deny: 'Denied' };
+  const pending = !it.decision;
   return (
-    <div className={`rounded-xl border p-3 ${it.decision ? 'border-line bg-panel' : 'border-warn bg-warn-bg'}`}>
-      <div className="text-sm font-medium">{it.title}</div>
-      {it.detail && <pre className="mt-2 max-h-48 overflow-auto rounded-md bg-sunken px-2 py-1.5 font-mono text-xs whitespace-pre-wrap">{it.detail}</pre>}
-      {it.decision ? (
-        <div className="mt-2 text-xs text-muted">{label[it.decision]}</div>
-      ) : (
-        <div className="mt-3 flex flex-wrap gap-2">
-          <Button kind="primary" onClick={() => respond('allow')}>Allow</Button>
-          <Button onClick={() => respond('allow_session')}>Allow for session</Button>
-          <Button kind="danger" onClick={() => respond('deny')}>Deny</Button>
+    <div className={`overflow-hidden rounded-xl border ${pending ? 'border-warning/40' : 'border-border'} bg-card`}>
+      <div className={`flex items-center gap-2 px-3 py-2 text-[13px] ${pending ? 'bg-warning-surface' : ''}`}>
+        <ShieldAlert className={`size-4 shrink-0 ${pending ? 'text-warning' : 'text-muted-foreground'}`} />
+        <span className="min-w-0 flex-1 truncate font-medium">{it.title}</span>
+        {!pending && <span className="shrink-0 text-2xs text-muted-foreground">{label[it.decision!]}</span>}
+      </div>
+      {it.detail && <pre className="max-h-48 overflow-auto border-t border-border px-3 py-2 font-mono text-2xs whitespace-pre-wrap text-muted-foreground">{it.detail}</pre>}
+      {pending && (
+        <div className="flex flex-wrap gap-2 border-t border-border px-3 py-2">
+          <Button variant="primary" size="sm" onClick={() => respond('allow')}>Allow</Button>
+          <Button size="sm" onClick={() => respond('allow_session')}>Allow for session</Button>
+          <Button variant="ghost-muted" size="sm" className="ml-auto" onClick={() => respond('deny')}>Deny</Button>
         </div>
       )}
     </div>
@@ -217,7 +298,7 @@ function Markdownish({ text }: { text: string }) {
   );
 }
 
-function Composer({ threadId, busy }: { threadId: string; busy: boolean }) {
+function Composer({ threadId, busy, footer, note }: { threadId: string; busy: boolean; footer: React.ReactNode; note?: string }) {
   const key = `draft:${threadId}`;
   const [text, setText] = useState(() => { try { return localStorage.getItem(key) ?? ''; } catch { return ''; } });
   useEffect(() => { try { text ? localStorage.setItem(key, text) : localStorage.removeItem(key); } catch {} }, [key, text]);
@@ -228,21 +309,29 @@ function Composer({ threadId, busy }: { threadId: string; busy: boolean }) {
     await act(rpc('thread.send', { threadId, text: v }));
   };
   return (
-    <div className="safe-bottom gutter border-t border-line bg-panel pt-2">
-      <div className="mx-auto flex max-w-3xl items-end gap-2">
-        <textarea id="composer" rows={1} placeholder={busy ? 'Agent is working…' : 'Reply…'} value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send(); }}
-          className="max-h-40 min-h-[40px] flex-1 resize-none rounded-xl border border-line bg-bg px-3 py-2 text-[15px] outline-none focus:border-accent"
-          style={{ fieldSizing: 'content' } as any} />
-        {busy ? (
-          <Button kind="danger" onClick={() => act(rpc('thread.interrupt', { threadId }))}>Stop</Button>
-        ) : (
-          <Button kind="primary" onClick={send} disabled={!text.trim()}>Send</Button>
-        )}
+    <div className="safe-bottom gutter pt-1">
+      <div className="lane">
+        {note && <div className="px-2 pb-1.5 text-2xs text-muted-foreground">{note}</div>}
+        <div className="rounded-2xl border border-input bg-card shadow-xs/5 focus-within:border-foreground/25">
+          <textarea id="composer" rows={1} placeholder={busy ? 'Agent is working. Send a follow-up or stop it…' : 'Reply…'} value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); send(); } }}
+            className="block max-h-48 min-h-[44px] w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-[16px] outline-none placeholder:text-muted-foreground/70 sm:text-[14px]"
+            style={{ fieldSizing: 'content' } as any} />
+          <div className="flex items-center gap-1 px-2 pb-2">
+            {footer}
+            {busy && !text.trim() ? (
+              <Button variant="outline" size="icon" className="ml-auto !size-8 rounded-full" aria-label="Stop" onClick={() => act(rpc('thread.interrupt', { threadId }))}>
+                <Square className="!size-3 fill-current" />
+              </Button>
+            ) : (
+              <Button variant="primary" size="icon" className="ml-auto !size-8 rounded-full" aria-label="Send" onClick={send} disabled={!text.trim()}>
+                <ArrowUp />
+              </Button>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );
 }
-
-export type { AgentEvent };
