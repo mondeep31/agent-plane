@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { SCRATCH_WORKSPACE_ID } from '@agent-plane/shared';
-import type { AgentEvent, ContextUsage, Profile, ProfileUsage, SearchHit, StoredEvent, Thread, Workspace } from '@agent-plane/shared';
+import type { AgentEvent, ContextUsage, Profile, ProfileUsage, PushDevice, PushSubscriptionJSON, SearchHit, StoredEvent, Thread, Workspace } from '@agent-plane/shared';
 
 export const DATA_DIR = process.env.AGENT_PLANE_HOME ?? join(homedir(), '.agent-plane');
 
@@ -24,6 +24,9 @@ CREATE TABLE IF NOT EXISTS events (
   seq INTEGER PRIMARY KEY AUTOINCREMENT, thread_id TEXT NOT NULL,
   ts INTEGER NOT NULL, payload_json TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS events_thread ON events(thread_id, seq);
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  endpoint TEXT PRIMARY KEY, p256dh TEXT NOT NULL, auth TEXT NOT NULL, label TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL, last_ok_at INTEGER, last_error TEXT);
 `;
 
 export function openDb(path = join(DATA_DIR, 'agent-plane.sqlite')) {
@@ -216,6 +219,24 @@ export class Store {
     }
     for (const h of best.values()) { if (hits.length >= limit) break; hits.push(h); }
     return hits;
+  }
+
+  // push subscriptions
+  addPushSub(sub: PushSubscriptionJSON, label: string) {
+    this.db.query(`INSERT INTO push_subscriptions (endpoint, p256dh, auth, label, created_at) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(endpoint) DO UPDATE SET p256dh=excluded.p256dh, auth=excluded.auth, label=excluded.label, last_error=NULL`)
+      .run(sub.endpoint, sub.keys.p256dh, sub.keys.auth, label.slice(0, 80), Date.now());
+  }
+  removePushSub(endpoint: string) { this.db.query('DELETE FROM push_subscriptions WHERE endpoint = ?').run(endpoint); }
+  listPushSubs(): (PushDevice & { keys: { p256dh: string; auth: string } })[] {
+    return (this.db.query('SELECT * FROM push_subscriptions ORDER BY created_at').all() as any[]).map((r) => ({
+      endpoint: r.endpoint, label: r.label, createdAt: r.created_at, lastOkAt: r.last_ok_at, lastError: r.last_error,
+      keys: { p256dh: r.p256dh, auth: r.auth },
+    }));
+  }
+  markPushResult(endpoint: string, error: string | null) {
+    if (error) this.db.query('UPDATE push_subscriptions SET last_error = ? WHERE endpoint = ?').run(error.slice(0, 300), endpoint);
+    else this.db.query('UPDATE push_subscriptions SET last_ok_at = ?, last_error = NULL WHERE endpoint = ?').run(Date.now(), endpoint);
   }
 
   deleteThread(tid: string) {
