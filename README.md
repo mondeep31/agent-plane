@@ -80,7 +80,16 @@ Log each account in once with its own config dir:
 CLAUDE_CONFIG_DIR=~/.claude-work claude     # then /login
 ```
 
-Then add a profile with `CLAUDE_CONFIG_DIR=~/.claude-work`. **Check login** on the Profiles screen shows which account each profile is using. Codex works the same way with `CODEX_HOME=~/.codex-work codex login`.
+Then add a profile with `CLAUDE_CONFIG_DIR=~/.claude-work`.
+
+For an API key or a custom endpoint, keep the values in a file next to the config, for example `~/.claude-api/env`:
+
+```sh
+export ANTHROPIC_BASE_URL='https://your-endpoint'
+export ANTHROPIC_API_KEY='sk-…'
+```
+
+Then add `ENV_FILE=~/.claude-api/env` to the profile. agent-plane reads the file each time it starts a session and never stores the key itself. **Detect** adds `ENV_FILE` automatically when a config folder has an `env` file. **Check login** on the Profiles screen shows which account each profile is using. Codex works the same way with `CODEX_HOME=~/.codex-work codex login`.
 
 ## Permission modes
 
