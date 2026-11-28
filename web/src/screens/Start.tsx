@@ -2,7 +2,8 @@
 // "What should we build in {project}?" where the project name opens a picker
 // (projects, No project, Add project); "or start without a project" switches to a scratch chat.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, FolderPlus, LayoutGrid, Search, SquareDashed } from 'lucide-react';
+import { Bell, Check, FolderPlus, LayoutGrid, Search, SquareDashed, X } from 'lucide-react';
+import { currentEndpoint, enable, support } from '../notifications';
 import { SCRATCH_WORKSPACE_ID, type Workspace } from '@agent-plane/shared';
 import { useAttachments } from '../attach';
 import { Composer } from '../composer';
@@ -100,6 +101,7 @@ export function Start({ workspaceId }: { workspaceId?: string }) {
             )}
           </div>
 
+          <NotifyNudge />
           <Composer id="start" value={text} onText={setText} placeholder={scratch ? 'Ask anything.' : 'Ask anything. Attach files or screenshots with the clip.'}
             onSubmit={start} canSubmit={ready && !busy} att={att} choice={choice} onChoice={setChoice} autoFocus rows={2} />
 
@@ -111,6 +113,34 @@ export function Start({ workspaceId }: { workspaceId?: string }) {
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** One-line prompt to turn on notifications, on phones only, until done or dismissed. */
+function NotifyNudge() {
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const notify = useStore((st) => st.notify);
+  useEffect(() => {
+    let dismissed = false;
+    try { dismissed = localStorage.getItem('nudge:notify') === 'off'; } catch {}
+    const phone = matchMedia('(max-width: 767px)').matches;
+    if (dismissed || !phone || !support().ok) return;
+    currentEndpoint().then((e) => setShow(!e)).catch(() => {});
+  }, []);
+  if (!show) return null;
+  const hide = () => { setShow(false); try { localStorage.setItem('nudge:notify', 'off'); } catch {} };
+  return (
+    <div className="mb-3 flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs">
+      <Bell className="size-3.5 shrink-0 text-muted-foreground" />
+      <span className="flex-1 text-muted-foreground">Get notified when an agent needs you</span>
+      <button disabled={busy} onClick={async () => {
+        setBusy(true);
+        try { await enable(); setShow(false); notify('Notifications are on for this device.'); } catch (e: any) { notify(e?.message ?? String(e)); }
+        setBusy(false);
+      }} className="font-medium text-foreground">{busy ? 'Turning on…' : 'Turn on'}</button>
+      <button aria-label="Dismiss" onClick={hide} className="text-faint hover:text-foreground"><X className="size-3.5" /></button>
     </div>
   );
 }

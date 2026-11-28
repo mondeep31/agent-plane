@@ -1,15 +1,105 @@
 import { useEffect, useState } from 'react';
 import { Check, FolderOpen } from 'lucide-react';
-import type { PermissionMode, Settings as SettingsT } from '@agent-plane/shared';
+import type { PermissionMode, PushDevice, Settings as SettingsT } from '@agent-plane/shared';
+import { currentEndpoint, disable, enable, support } from '../notifications';
 import { ProviderLogo } from '../logos';
 import { act, useStore } from '../store';
-import { Button, Header, inputCls, MODE_LABEL } from '../ui';
+import { Button, Header, inputCls, MODE_LABEL, timeAgo } from '../ui';
 import { rpc } from '../ws';
 
 const MODES: PermissionMode[] = ['supervised', 'accept_edits', 'full_access', 'read_only'];
 const REFRESH = [
   { v: 0, label: 'Off' }, { v: 5, label: 'Every 5 min' }, { v: 15, label: 'Every 15 min' }, { v: 60, label: 'Every hour' },
 ];
+
+function Switch({ id, checked, onChange, label }: { id: string; checked: boolean; onChange: (v: boolean) => void; label: string }) {
+  return (
+    <button id={id} type="button" role="switch" aria-checked={checked} aria-label={label} onClick={() => onChange(!checked)}
+      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${checked ? 'bg-foreground' : 'bg-input'}`}>
+      <span className={`inline-block size-4 rounded-full bg-background shadow transition-transform ${checked ? 'translate-x-[18px]' : 'translate-x-0.5'}`} />
+    </button>
+  );
+}
+
+const NOTIFY_KINDS: { k: keyof SettingsT['notify']; label: string; help: string }[] = [
+  { k: 'approval', label: 'Needs approval', help: 'An agent is waiting on Allow or Deny. Android and desktop show the buttons in the notification.' },
+  { k: 'finished', label: 'Task finished', help: 'A turn completed.' },
+  { k: 'failed', label: 'Task failed', help: 'A turn stopped with an error.' },
+  { k: 'limits', label: 'Plan limit near', help: 'An account crosses 90% of its 5-hour or weekly limit.' },
+];
+
+function NotificationsSection({ settings, save, Saved }: { settings: SettingsT; save: (p: Partial<SettingsT>, label: string) => Promise<void>; Saved: (p: { k: string }) => React.ReactElement | null }) {
+  const sup = support();
+  const [mine, setMine] = useState<string | null>(null);
+  const [devices, setDevices] = useState<PushDevice[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const perm = typeof Notification !== 'undefined' ? Notification.permission : 'default';
+  const refresh = async () => {
+    setMine(await currentEndpoint().catch(() => null));
+    setDevices(await rpc('push.list', {}).catch(() => []));
+  };
+  useEffect(() => { void refresh(); }, []);
+  const on = !!mine && devices?.some((d) => d.endpoint === mine);
+
+  const toggle = async () => {
+    setBusy(true); setMsg(null);
+    try { if (on) await disable(); else await enable(); } catch (e: any) { setMsg(e?.message ?? String(e)); }
+    await refresh();
+    setBusy(false);
+  };
+  const test = async (endpoint?: string) => {
+    const r = await act(rpc('push.test', { endpoint }));
+    if (r) setMsg(r.sent ? `Sent to ${r.sent} device${r.sent === 1 ? '' : 's'}.` : 'Nothing was delivered. Check the device list below.');
+    await refresh();
+  };
+
+  return (
+    <section className="flex flex-col gap-2">
+      <h2 className="px-1 text-xs text-faint">Notifications</h2>
+      <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+        <Row label="This device" help={!sup.ok ? sup.reason : perm === 'denied' ? 'Notifications are blocked for this site in your browser or phone settings.' : on ? 'This device gets notifications when it is not showing agent-plane.' : 'Get a notification here when an agent needs you.'}>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant={on ? 'outline' : 'primary'} disabled={!sup.ok || busy} onClick={toggle}>
+              {busy ? 'Working…' : on ? 'Turn off' : 'Turn on notifications'}
+            </Button>
+            {on && <Button size="sm" variant="ghost-muted" onClick={() => test(mine!)}>Send test</Button>}
+          </div>
+          {msg && <div className="mt-2 text-2xs text-muted-foreground">{msg}</div>}
+        </Row>
+        {NOTIFY_KINDS.map(({ k, label, help }) => (
+          <Row key={k} label={label} help={help}>
+            <div className="flex items-center justify-end gap-2 sm:justify-start">
+              <Switch id={`notify-${k}`} label={label} checked={settings.notify[k]} onChange={(v) => save({ notify: { ...settings.notify, [k]: v } }, `notify-${k}`)} />
+              {k === 'finished' && settings.notify.finished && (
+                <select id="notify-after" aria-label="Only when the task ran at least" className={`${inputCls} !h-7 !w-auto !text-xs`} value={settings.notifyFinishedAfterSecs}
+                  onChange={(e) => save({ notifyFinishedAfterSecs: Number(e.target.value) }, 'notify-after')}>
+                  {[0, 30, 60, 300].map((v) => <option key={v} value={v}>{v === 0 ? 'Always' : `If it ran ${v < 60 ? `${v}s` : `${v / 60} min`}+`}</option>)}
+                </select>
+              )}
+              <Saved k={`notify-${k}`} />
+            </div>
+          </Row>
+        ))}
+        {devices && devices.length > 0 && (
+          <div className="px-4 py-4">
+            <div className="text-[13px] font-medium">Devices</div>
+            <div className="mt-2 flex flex-col">
+              {devices.map((d) => (
+                <div key={d.endpoint} className="flex items-center gap-3 py-1.5 text-xs">
+                  <span className="min-w-0 flex-1 truncate">{d.label}{d.endpoint === mine && <span className="text-faint"> · this device</span>}</span>
+                  <span className={`shrink-0 text-2xs ${d.lastError ? 'text-error' : 'text-faint'}`}>{d.lastError ? d.lastError : d.lastOkAt ? `last sent ${timeAgo(d.lastOkAt)} ago` : 'nothing sent yet'}</span>
+                  <Button size="sm" variant="ghost-muted" className="!h-6 !px-2" onClick={() => test(d.endpoint)}>Test</Button>
+                  <Button size="sm" variant="ghost-muted" className="!h-6 !px-2 hover:!text-error" onClick={async () => { await act(rpc('push.unsubscribe', { endpoint: d.endpoint })); await refresh(); }}>Remove</Button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
 
 /** One labelled settings row: label + help on the left, control on the right. */
 function Row({ label, help, children }: { label: string; help: string; children: React.ReactNode }) {
@@ -84,6 +174,8 @@ export function Settings() {
               </Row>
             </div>
           </section>
+
+          <NotificationsSection settings={settings} save={save} Saved={Saved} />
 
           <section className="flex flex-col gap-2">
             <h2 className="px-1 text-xs text-faint">Usage</h2>
