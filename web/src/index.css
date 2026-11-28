@@ -35,11 +35,11 @@
     color-scheme: dark;
     --background: #000000;
     --foreground: #ededed;
-    --card: #0d0d0d;
+    --card: #111111;
     --popover: #141414;
-    --sidebar: #0a0a0a;
+    --sidebar: #000000;
     --muted: rgb(255 255 255 / 3%);
-    --muted-foreground: #8f8f8f;
+    --muted-foreground: #9a9a9a;
     --faint: #5c5c5c;
     --accent: rgb(255 255 255 / 6%);
     --border: rgb(255 255 255 / 8%);
@@ -78,7 +78,7 @@
   --color-error: var(--error);
   --color-error-surface: var(--error-surface);
   --font-sans: -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
-  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
+  --font-mono: "SF Mono", SFMono-Regular, ui-monospace, Menlo, Consolas, "Liberation Mono", monospace;
   --text-2xs: 0.6875rem;
   --text-2xs--line-height: 1rem;
   --shadow-float: var(--shadow-float);
@@ -91,8 +91,10 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: 13px;
+  font-feature-settings: "cv11", "ss01";
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
   -webkit-tap-highlight-color: transparent;
 }
 button { cursor: pointer; }

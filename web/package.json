@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@agent-plane/shared": "workspace:*",
+    "@fontsource-variable/inter": "5.2.8",
     "lucide-react": "0.468.0",
     "marked": "15.0.12",
     "react": "^19.1.0",
