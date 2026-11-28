@@ -57,7 +57,7 @@ export const cursorAdapter: ProviderAdapter = {
         if (proc) throw new Error('A turn is already running');
         text = text + attachmentNote(atts);
         o.cb.emit({ type: 'turn_start' });
-        const args = [bin, '-p', '--output-format', 'stream-json'];
+        const args = [bin, '-p', '--output-format', 'stream-json', '--trust']; // the workspace was chosen in agent-plane; headless runs can't answer Cursor's trust prompt
         if (mode === 'full_access') args.push('--force');
         if (model) args.push('--model', model); // per turn, so switching applies to the next message
         if (chatId) args.push('--resume', chatId);
