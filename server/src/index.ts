@@ -7,6 +7,7 @@ import { connectPage, isLocal } from './connect';
 import { openDb } from './db';
 import { Hub } from './hub';
 import { makeHandlers, type ConnCtx } from './rpc';
+import { handleUpload, MAX_UPLOAD, pruneUploads, serveUpload } from './uploads';
 
 const PORT = Number(process.env.AGENT_PLANE_PORT ?? 4477);
 const HOST = process.env.AGENT_PLANE_HOST ?? '127.0.0.1';
@@ -16,6 +17,8 @@ const store = openDb();
 if (process.argv.includes('--rotate-token')) rotateToken(store);
 const token = getToken(store);
 const hub = new Hub(store);
+pruneUploads();
+setInterval(pruneUploads, 24 * 3600 * 1000);
 const handlers = makeHandlers(store, hub);
 
 type WsData = { ctx: ConnCtx };
@@ -31,6 +34,7 @@ hub.listeners.add({
   onEvent: (e) => broadcast({ push: 'event', data: e }, (ws) => ws.data.ctx.subscriptions.has(e.threadId)),
   onThread: (t) => broadcast({ push: 'thread', data: t }),
   onThreadDeleted: (id) => broadcast({ push: 'thread_deleted', data: { id } }),
+  onLimits: (profileId, usage) => broadcast({ push: 'limits', data: { profileId, usage } }),
 });
 
 function serveStatic(pathname: string): Response {
@@ -47,6 +51,7 @@ const server = Bun.serve<WsData>({
   hostname: HOST,
   port: PORT,
   idleTimeout: 120,
+  maxRequestBodySize: MAX_UPLOAD * 1.1,
   fetch(req, srv) {
     const url = new URL(req.url);
     if (url.pathname === '/pair') return pairResponse(url, token);
@@ -58,6 +63,14 @@ const server = Bun.serve<WsData>({
       return ok ? undefined : new Response('upgrade failed', { status: 400 });
     }
     if (url.pathname === '/api/me') return Response.json({ authed: isAuthed(req, token) });
+    if (url.pathname === '/api/upload') {
+      if (!isAuthed(req, token)) return new Response('unauthorized', { status: 401 });
+      return handleUpload(req);
+    }
+    if (url.pathname.startsWith('/uploads/')) {
+      if (!isAuthed(req, token)) return new Response('unauthorized', { status: 401 });
+      return serveUpload(url.pathname);
+    }
     if (url.pathname === '/connect-local') {
       // Menu-bar "Open": signs in the local webview without showing the token.
       if (!isLocal(srv.requestIP(req)?.address, req)) return new Response('forbidden', { status: 403 });
