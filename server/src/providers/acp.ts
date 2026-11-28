@@ -1,0 +1,117 @@
+// Generic Agent Client Protocol (https://agentclientprotocol.com) client over stdio.
+// profile.command is the full command line, e.g. "gemini --experimental-acp".
+import { readFile, writeFile } from 'node:fs/promises';
+import type { Profile } from '@agent-plane/shared';
+import { JsonRpcPeer } from './jsonrpc';
+import { asText, profileEnv, truncate, type ProviderAdapter, type ProviderSession, type StartOpts } from './types';
+
+function splitCommand(cmd: string): string[] {
+  return (cmd.match(/"[^"]*"|'[^']*'|\S+/g) ?? []).map((s) => s.replace(/^["']|["']$/g, ''));
+}
+
+async function connect(profile: Profile, cwd?: string) {
+  if (!profile.command) throw new Error('ACP profile needs a command (e.g. "gemini --experimental-acp")');
+  const peer = JsonRpcPeer.spawn(splitCommand(profile.command), { cwd, env: profileEnv(profile) });
+  const init: any = await peer.request('initialize', {
+    protocolVersion: 1,
+    clientCapabilities: { fs: { readTextFile: true, writeTextFile: true }, terminal: false },
+  });
+  return { peer, init };
+}
+
+export const acpAdapter: ProviderAdapter = {
+  kind: 'acp',
+  caps: { fork: 'handoff', modes: ['supervised', 'full_access'] },
+
+  async start(o: StartOpts): Promise<ProviderSession> {
+    const { peer, init } = await connect(o.profile, o.cwd);
+    let mode = o.mode;
+    let sessionId: string;
+    if (o.resumeId && init?.agentCapabilities?.loadSession) {
+      peer.onNotify = () => {}; // ignore history replay
+      await peer.request('session/load', { sessionId: o.resumeId, cwd: o.cwd, mcpServers: [] });
+      sessionId = o.resumeId;
+    } else {
+      const r: any = await peer.request('session/new', { cwd: o.cwd, mcpServers: [] });
+      sessionId = r.sessionId;
+      if (o.resumeId) o.cb.emit({ type: 'info', message: 'This agent cannot resume sessions; started a fresh one.' });
+    }
+    o.cb.setSessionId(sessionId);
+
+    let msgN = 0;
+    peer.onNotify = (method, p) => {
+      if (method !== 'session/update' || p.sessionId !== sessionId) return;
+      const u = p.update;
+      switch (u.sessionUpdate) {
+        case 'agent_message_chunk':
+          if (u.content?.type === 'text') o.cb.emit({ type: 'text_delta', id: `${sessionId}:${msgN}`, text: u.content.text });
+          return;
+        case 'agent_thought_chunk':
+          return;
+        case 'tool_call':
+          msgN++;
+          o.cb.emit({ type: 'tool_call', id: u.toolCallId, name: u.title ?? u.kind ?? 'tool', input: truncate(u.rawInput ? JSON.stringify(u.rawInput, null, 2) : '') });
+          return;
+        case 'tool_call_update':
+          if (u.status === 'completed' || u.status === 'failed') {
+            const out = u.content ? u.content.map((c: any) => c.content?.text ?? (c.type === 'diff' ? `${c.path}\n(diff)` : '')).join('\n') : asText(u.rawOutput ?? '');
+            o.cb.emit({ type: 'tool_result', id: u.toolCallId, output: truncate(out || u.status), isError: u.status === 'failed' });
+          }
+          return;
+      }
+    };
+    peer.onRequest = async (method, p) => {
+      switch (method) {
+        case 'session/request_permission': {
+          const opts: any[] = p.options ?? [];
+          const pick = (kinds: string[]) => opts.find((x) => kinds.includes(x.kind))?.optionId;
+          if (mode === 'full_access') return { outcome: { outcome: 'selected', optionId: pick(['allow_once', 'allow_always']) ?? opts[0]?.optionId } };
+          const tc = p.toolCall ?? {};
+          const d = await o.cb.requestApproval({
+            id: tc.toolCallId ?? crypto.randomUUID(), kind: tc.kind ?? 'tool', title: tc.title ?? 'Tool call',
+            detail: truncate(tc.rawInput ? JSON.stringify(tc.rawInput, null, 2) : ''),
+          });
+          const optionId = d === 'allow' ? pick(['allow_once']) : d === 'allow_session' ? pick(['allow_always', 'allow_once']) : pick(['reject_once', 'reject_always']);
+          return optionId ? { outcome: { outcome: 'selected', optionId } } : { outcome: { outcome: 'cancelled' } };
+        }
+        case 'fs/read_text_file': {
+          const text = await readFile(p.path, 'utf8');
+          if (p.line == null && p.limit == null) return { content: text };
+          const lines = text.split('\n');
+          const start = Math.max(0, (p.line ?? 1) - 1);
+          return { content: lines.slice(start, p.limit ? start + p.limit : undefined).join('\n') };
+        }
+        case 'fs/write_text_file':
+          await writeFile(p.path, p.content);
+          return null;
+        default:
+          throw new Error(`Unsupported: ${method}`);
+      }
+    };
+    peer.onExit = (code, tail) => o.cb.emit({ type: 'error', message: `Agent exited (${code}) ${tail.slice(-300)}` });
+
+    return {
+      async send(text) {
+        o.cb.emit({ type: 'turn_start' });
+        peer.request('session/prompt', { sessionId, prompt: [{ type: 'text', text }] }).then(
+          (r: any) => { msgN++; o.cb.emit({ type: 'turn_end', reason: r?.stopReason }); },
+          (e: Error) => { o.cb.emit({ type: 'error', message: e.message }); o.cb.emit({ type: 'turn_end', reason: 'error' }); },
+        );
+      },
+      async interrupt() { peer.notify('session/cancel', { sessionId }); },
+      async setMode(m) { mode = m; },
+      async close() { peer.kill(); },
+    };
+  },
+
+  async probe(profile) {
+    try {
+      const { peer, init } = await connect(profile);
+      peer.kill();
+      const info = init?.agentInfo;
+      return { ok: true, account: info ? `${info.name ?? ''} ${info.version ?? ''}`.trim() : `ACP v${init?.protocolVersion}` };
+    } catch (e: any) {
+      return { ok: false, error: e?.message ?? String(e) };
+    }
+  },
+};
