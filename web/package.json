@@ -2,9 +2,13 @@
   "name": "@agent-plane/web",
   "private": true,
   "type": "module",
-  "scripts": { "dev": "vite", "build": "vite build" },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build"
+  },
   "dependencies": {
     "@agent-plane/shared": "workspace:*",
+    "lucide-react": "0.468.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "zustand": "^5.0.6"
