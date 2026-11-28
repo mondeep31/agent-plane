@@ -63,10 +63,10 @@ export function Sidebar() {
         </button>
       </div>
 
-      <div className="flex items-center gap-1 px-2 pb-3">
+      <div className="flex items-center gap-0.5 px-2 pb-2">
         <button onClick={() => go({ name: 'search' })} aria-label="Search"
-          className={`flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg border px-2.5 text-[13px] transition-colors ${route.name === 'search' ? 'border-input bg-accent text-foreground' : 'border-border bg-muted text-muted-foreground hover:border-input hover:text-foreground'}`}>
-          <SearchIcon className="size-3.5 shrink-0" />
+          className={`group flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-[13px] transition-colors ${route.name === 'search' ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground'}`}>
+          <SearchIcon className="size-4 shrink-0" />
           <span className="flex-1 text-left">Search</span>
         </button>
         <IconBtn label="Open or add a project (⌘K)" onClick={showLauncher}><FolderPlus className="size-4" /></IconBtn>
