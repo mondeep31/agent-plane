@@ -1,11 +1,12 @@
 import { existsSync } from 'node:fs';
 import { join, normalize, resolve } from 'node:path';
 import type { ServerWebSocket } from 'bun';
-import type { ClientMsg, ServerMsg } from '@agent-plane/shared';
+import type { ClientMsg, ServerMsg, Settings } from '@agent-plane/shared';
 import { getToken, isAuthed, pairResponse, rotateToken } from './auth';
 import { connectPage, isLocal } from './connect';
 import { openDb } from './db';
 import { Hub } from './hub';
+import { getSettings } from './settings';
 import { makeHandlers, type ConnCtx } from './rpc';
 import { handleUpload, MAX_UPLOAD, pruneUploads, serveUpload } from './uploads';
 
@@ -17,6 +18,28 @@ const store = openDb();
 if (process.argv.includes('--rotate-token')) rotateToken(store);
 const token = getToken(store);
 const hub = new Hub(store);
+
+/**
+ * Plan limits are per account, so they include usage from Claude Code / Codex run in a terminal
+ * outside agent-plane. Refresh them in the background so the bars stay right even when you're not
+ * using agent-plane.
+ */
+function scheduleUsageRefresh() {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const tick = async () => {
+    const mins = getSettings(store).usageRefreshMins;
+    if (mins > 0) {
+      for (const p of store.listProfiles()) {
+        if (p.provider !== 'claude' && p.provider !== 'codex') continue;
+        try { await hub.refreshLimits(p.id); } catch {}
+      }
+    }
+    timer = setTimeout(tick, Math.max(1, mins || 15) * 60_000);
+  };
+  timer = setTimeout(tick, 5_000);
+  return () => timer && clearTimeout(timer);
+}
+scheduleUsageRefresh();
 pruneUploads();
 setInterval(pruneUploads, 24 * 3600 * 1000);
 const handlers = makeHandlers(store, hub);
@@ -29,6 +52,7 @@ const broadcast = (m: ServerMsg, filter?: (ws: ServerWebSocket<WsData>) => boole
   for (const ws of sockets) if (!filter || filter(ws)) ws.send(s);
 };
 const broadcastState = () => broadcast({ push: 'state', data: { profiles: store.listProfiles(), workspaces: store.listWorkspaces() } });
+const broadcastSettings = (s: Settings) => broadcast({ push: 'settings', data: s });
 
 hub.listeners.add({
   onEvent: (e) => broadcast({ push: 'event', data: e }, (ws) => ws.data.ctx.subscriptions.has(e.threadId)),
@@ -59,7 +83,7 @@ const server = Bun.serve<WsData>({
     // Static shell is public (contains no data); everything else needs auth.
     if (url.pathname === '/ws') {
       if (!isAuthed(req, token)) return new Response('unauthorized', { status: 401 });
-      const ok = srv.upgrade(req, { data: { ctx: { subscriptions: new Set(), broadcastState } } });
+      const ok = srv.upgrade(req, { data: { ctx: { subscriptions: new Set(), broadcastState, broadcastSettings } } });
       return ok ? undefined : new Response('upgrade failed', { status: 400 });
     }
     if (url.pathname === '/api/me') return Response.json({ authed: isAuthed(req, token) });

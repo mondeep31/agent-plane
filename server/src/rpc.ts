@@ -6,6 +6,10 @@ import { UPLOAD_DIR } from './uploads';
 import type { Store } from './db';
 import { detectProfiles } from './detect';
 import { createProject, githubLogin, projectsDir, revealInFinder } from './projects';
+import { getSettings, updateSettings } from './settings';
+import { profileActivity } from './activity';
+import { searchFiles } from './filesearch';
+import { SCRATCH_WORKSPACE_ID } from '@agent-plane/shared';
 import { adapters, type Hub } from './hub';
 
 /** Attachments must point at files this server wrote; clients can't name arbitrary paths. */
@@ -21,15 +25,26 @@ function checkAttachments(atts?: Attachment[]): Attachment[] | undefined {
 export interface ConnCtx {
   subscriptions: Set<string>;
   broadcastState(): void;
+  broadcastSettings(s: import('@agent-plane/shared').Settings): void;
 }
 
 type Handlers = { [M in Method]: (p: RpcMethods[M]['params'], ctx: ConnCtx) => Promise<RpcMethods[M]['result']> | RpcMethods[M]['result'] };
 
 export function makeHandlers(store: Store, hub: Hub): Handlers {
   return {
-    'state.get': () => ({ profiles: store.listProfiles(), workspaces: store.listWorkspaces(), threads: store.listThreads(), caps: hub.caps(), limits: store.getLimits() }),
+    'state.get': () => ({ profiles: store.listProfiles(), workspaces: store.listWorkspaces(), threads: store.listThreads(), caps: hub.caps(), limits: store.getLimits(), settings: getSettings(store) }),
+    'settings.get': () => getSettings(store),
+    'profile.activity': async ({ id, windowHours }) => {
+      const p = store.getProfile(id);
+      if (!p) throw new Error('profile not found');
+      const ours = new Set(store.listThreads().filter((t) => t.profileId === id && t.providerSessionId).map((t) => t.providerSessionId!));
+      return profileActivity(p, { windowHours, agentPlaneSessionIds: ours });
+    },
+    'settings.update': (p, ctx) => { const r = updateSettings(store, p); ctx.broadcastSettings(r); return r; },
     'profile.limits': ({ id }) => hub.refreshLimits(id),
     'search': ({ query, workspaceId }) => store.search(query, workspaceId),
+    'search.files': ({ query, workspaceId }) =>
+      searchFiles(store.listWorkspaces().filter((w) => w.id !== SCRATCH_WORKSPACE_ID && (!workspaceId || w.id === workspaceId)), query),
 
     'profile.upsert': (p, ctx) => { const r = store.upsertProfile(p); ctx.broadcastState(); return r; },
     'profile.delete': (p, ctx) => { store.deleteProfile(p.id); ctx.broadcastState(); return {}; },
@@ -48,7 +63,7 @@ export function makeHandlers(store: Store, hub: Hub): Handlers {
       return {};
     },
 
-    'thread.create': (p) => hub.create(p.workspaceId, p.profileId, p.text, p.permissionMode, checkAttachments(p.attachments), p.model ?? null, p.effort ?? null),
+    'thread.create': (p) => hub.create(p.workspaceId, p.profileId, p.text, p.permissionMode ?? getSettings(store).defaultMode ?? undefined, checkAttachments(p.attachments), p.model ?? null, p.effort ?? null),
     'thread.setModel': async (p) => { await hub.setModel(p.threadId, p.model, p.effort); return {}; },
     'profile.models': ({ id, refresh }) => hub.models(id, refresh),
     'thread.send': async (p) => { await hub.send(p.threadId, p.text, checkAttachments(p.attachments)); return {}; },
