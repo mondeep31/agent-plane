@@ -104,3 +104,11 @@ Group labels: 11px, medium, muted, no uppercase.
 - **New thread screen:** centred 34px regular-weight question ("What should we build in {workspace}?") with the composer directly below; open threads listed quietly underneath.
 - **Composer:** 20px radius, attach on the left; context, model chip (provider logo + model + effort) and a round neutral send button on the right. Primary blue is no longer used for send. Permission mode sits under the composer as small text.
 - **Sidebar:** same black as the canvas; search plus new-workspace and new-thread icons; a flat list of open threads (workspace chip + time, then title + provider logo or status glyph); Settled count and icon buttons at the bottom.
+
+## Start screen and project launcher (2026-11-28)
+- **Home is the start screen**, like T3: "What should we build in {project}?" with the project name underlined as a picker (projects, No project, Add project). "or start without a project" switches to "What should we work on?". The old workspace list lives at `#workspaces`.
+- **No project** is a built-in workspace (`scratch`) whose threads run in `~/.agent-plane/scratch`; it cannot be deleted and is hidden from project lists.
+- **Launcher** is one 600px palette with a 20px radius: back arrow and a single input on top, an action chip on the right ("Create ⌘ Enter", "Add ⌘ Enter", "Clone ⌘ Enter"), grouped rows, and a key-hint footer.
+  - New project: name in the input; "Goes in ~/.agent-plane/projects/<name>"; options for a private GitHub repo (signed-in gh user shown) and "Add existing project".
+  - Local folder: type a path (`~/co…` filters), Enter or Tab opens a folder, Backspace past a slash climbs up, ⌘ Enter adds it, "Open in Finder" in the footer.
+- New projects default to `~/.agent-plane/projects` (setting key `projects_dir`).
