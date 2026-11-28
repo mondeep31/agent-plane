@@ -1,13 +1,27 @@
 // Generic Agent Client Protocol (https://agentclientprotocol.com) client over stdio.
 // profile.command is the full command line, e.g. "gemini --experimental-acp".
 import { readFile, writeFile } from 'node:fs/promises';
-import type { Profile } from '@agent-plane/shared';
+import type { ModelOption, Profile } from '@agent-plane/shared';
 import { JsonRpcPeer } from './jsonrpc';
 import { acpContentDiff } from './diff';
 import { asText, attachmentNote, isImage, profileEnv, resolveBin, truncate, type ProviderAdapter, type ProviderSession, type StartOpts } from './types';
 
 function splitCommand(cmd: string): string[] {
   return (cmd.match(/"[^"]*"|'[^']*'|\S+/g) ?? []).map((s) => s.replace(/^["']|["']$/g, ''));
+}
+
+/** Flatten select options (which may be grouped). */
+function selectValues(opt: any): { value: string; name: string; description?: string }[] {
+  const raw: any[] = opt?.options ?? [];
+  return raw.flatMap((o) => (Array.isArray(o?.options) ? o.options : [o])).filter((o) => o && typeof o.value === 'string');
+}
+
+/** ACP exposes model and effort as session config options in the "model" / "thought_level" categories. */
+function modelConfig(configOptions: any[] | null | undefined) {
+  const opts = configOptions ?? [];
+  const model = opts.find((o) => o.type === 'select' && o.category === 'model');
+  const effort = opts.find((o) => o.type === 'select' && o.category === 'thought_level');
+  return { model, effort };
 }
 
 async function connect(profile: Profile, cwd?: string) {
@@ -29,16 +43,32 @@ export const acpAdapter: ProviderAdapter = {
     const { peer, init } = await connect(o.profile, o.cwd);
     let mode = o.mode;
     let sessionId: string;
+    let configOptions: any[] = [];
     if (o.resumeId && init?.agentCapabilities?.loadSession) {
       peer.onNotify = () => {}; // ignore history replay
-      await peer.request('session/load', { sessionId: o.resumeId, cwd: o.cwd, mcpServers: [] });
+      const r: any = await peer.request('session/load', { sessionId: o.resumeId, cwd: o.cwd, mcpServers: [] });
+      configOptions = r?.configOptions ?? [];
       sessionId = o.resumeId;
     } else {
       const r: any = await peer.request('session/new', { cwd: o.cwd, mcpServers: [] });
       sessionId = r.sessionId;
+      configOptions = r?.configOptions ?? [];
       if (o.resumeId) o.cb.emit({ type: 'info', message: 'This agent cannot resume sessions; started a fresh one.' });
     }
     o.cb.setSessionId(sessionId);
+
+    const applyModel = async (model: string | null, effort: string | null) => {
+      const cfg = modelConfig(configOptions);
+      const set = async (opt: any, value: string | null) => {
+        if (!opt || !value || opt.currentValue === value) return;
+        if (!selectValues(opt).some((v) => v.value === value)) return;
+        const r: any = await peer.request('session/set_config_option', { sessionId, configId: opt.id, value });
+        if (Array.isArray(r?.configOptions)) configOptions = r.configOptions;
+      };
+      await set(cfg.model, model);
+      await set(modelConfig(configOptions).effort, effort);
+    };
+    await applyModel(o.model, o.effort).catch((e) => o.cb.emit({ type: 'info', message: `Couldn't switch model: ${e.message}` }));
 
     let msgN = 0;
     peer.onNotify = (method, p) => {
@@ -49,6 +79,9 @@ export const acpAdapter: ProviderAdapter = {
           if (u.content?.type === 'text') o.cb.emit({ type: 'text_delta', id: `${sessionId}:${msgN}`, text: u.content.text });
           return;
         case 'agent_thought_chunk':
+          return;
+        case 'config_option_update':
+          if (Array.isArray(u.configOptions)) configOptions = u.configOptions;
           return;
         case 'tool_call':
           msgN++;
@@ -108,8 +141,24 @@ export const acpAdapter: ProviderAdapter = {
       },
       async interrupt() { peer.notify('session/cancel', { sessionId }); },
       async setMode(m) { mode = m; },
+      async setModel(m, e) { await applyModel(m, e); },
       async close() { peer.kill(); },
     };
+  },
+
+  async models(profile): Promise<ModelOption[]> {
+    const { peer } = await connect(profile);
+    try {
+      const r: any = await peer.request('session/new', { cwd: process.cwd(), mcpServers: [] });
+      const { model, effort } = modelConfig(r?.configOptions);
+      const efforts = effort ? selectValues(effort).map((v) => v.value) : [];
+      return model ? selectValues(model).map((v) => ({
+        id: v.value, name: v.name, description: v.description ?? undefined, efforts,
+        defaultEffort: effort?.currentValue ?? null, isDefault: v.value === model.currentValue,
+      })) : [];
+    } finally {
+      peer.kill();
+    }
   },
 
   async probe(profile) {
