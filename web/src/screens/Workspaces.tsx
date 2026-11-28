@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
-import { ChevronRight, Folder, FolderOpen, Plus, Settings2, CornerLeftUp } from 'lucide-react';
+import { ChevronRight, Folder, FolderOpen, Plus, Search as SearchIcon, Settings2, CornerLeftUp } from 'lucide-react';
 import type { Thread, Workspace } from '@agent-plane/shared';
 import { act, useStore } from '../store';
 import { Button, Field, Header, inputCls, StatusDot, timeAgo } from '../ui';
+import { worstWindow } from '../usage';
 import { rpc } from '../ws';
 
 const ORDER = { awaiting_approval: 0, error: 1, running: 2, idle: 3 } as const;
@@ -34,7 +35,13 @@ export function Sidebar() {
           <img src="/icon.svg" alt="" className="size-5 rounded-[5px]" /> agent-plane
         </button>
       </div>
-      <div className="flex items-center justify-between px-3 pt-2 pb-1">
+      <div className="px-2">
+        <button onClick={() => go({ name: 'search' })}
+          className={`flex h-8 w-full items-center gap-2 rounded-md border border-border px-2 text-[13px] ${route.name === 'search' ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground'}`}>
+          <SearchIcon className="size-3.5" /> Search
+        </button>
+      </div>
+      <div className="flex items-center justify-between px-3 pt-3 pb-1">
         <span className="text-2xs font-medium text-muted-foreground">Workspaces</span>
         <Button variant="ghost-muted" size="sm" className="!size-6 !px-0" aria-label="New workspace" onClick={() => go({ name: 'home' })}><Plus className="!size-3.5" /></Button>
       </div>
@@ -68,12 +75,36 @@ export function Sidebar() {
         })}
       </div>
       <div className="safe-bottom border-t border-border p-2">
+        <SidebarLimits />
         <button onClick={() => go({ name: 'profiles' })}
           className={`flex h-8 w-full items-center gap-2 rounded-md px-2 text-[13px] ${route.name === 'profiles' ? 'bg-accent' : 'text-muted-foreground hover:bg-accent hover:text-foreground'}`}>
           <Settings2 className="size-4" /> Profiles
         </button>
       </div>
     </nav>
+  );
+}
+
+/** Compact per-profile plan usage above the Profiles link. */
+function SidebarLimits() {
+  const { profiles, limits, go } = useStore();
+  const rows = profiles.map((p) => ({ p, w: worstWindow(limits[p.id]) })).filter((r) => r.w);
+  if (!rows.length) return null;
+  return (
+    <button onClick={() => go({ name: 'profiles' })} className="mb-1 flex w-full flex-col gap-1.5 rounded-md px-2 py-1.5 text-left hover:bg-accent">
+      {rows.map(({ p, w }) => {
+        const pct = Math.min(100, w!.usedPercent);
+        const color = pct >= 90 ? 'var(--error)' : pct >= 70 ? 'var(--warning)' : 'var(--muted-foreground)';
+        return (
+          <div key={p.id} className="flex items-center gap-2 text-2xs text-muted-foreground" title={`${p.name}: ${w!.label} ${pct}% used`}>
+            <span className="size-1.5 shrink-0 rounded-full" style={{ background: p.color }} />
+            <span className="min-w-0 flex-1 truncate">{p.name}</span>
+            <span className="h-1 w-10 shrink-0 overflow-hidden rounded-full bg-border"><span className="block h-full" style={{ width: `${pct}%`, background: color }} /></span>
+            <span className="w-8 shrink-0 text-right tabular-nums">{pct}%</span>
+          </div>
+        );
+      })}
+    </button>
   );
 }
 
@@ -85,7 +116,12 @@ export function Home() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <Header title="Workspaces" right={<Button variant="ghost-muted" size="icon" aria-label="Profiles" onClick={() => go({ name: 'profiles' })} className="md:hidden"><Settings2 /></Button>} />
+      <Header title="Workspaces" right={
+        <div className="flex gap-1 md:hidden">
+          <Button variant="ghost-muted" size="icon" aria-label="Search" onClick={() => go({ name: 'search' })}><SearchIcon /></Button>
+          <Button variant="ghost-muted" size="icon" aria-label="Profiles" onClick={() => go({ name: 'profiles' })}><Settings2 /></Button>
+        </div>
+      } />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="gutter lane flex flex-col gap-4 py-4">
           {profiles.length === 0 && (
