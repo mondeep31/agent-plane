@@ -46,6 +46,8 @@ function migrate(db: Database) {
   if (!cols.has('usage_json')) db.exec('ALTER TABLE threads ADD COLUMN usage_json TEXT');
   if (!cols.has('model')) db.exec('ALTER TABLE threads ADD COLUMN model TEXT');
   if (!cols.has('effort')) db.exec('ALTER TABLE threads ADD COLUMN effort TEXT');
+  // Branches used to get a "⑂" suffix in the title; the branch link is shown separately now.
+  db.exec("UPDATE threads SET title = rtrim(replace(title, ' ⑂', '')) WHERE title LIKE '%⑂'");
 }
 
 const id = () => crypto.randomUUID();

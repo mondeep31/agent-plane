@@ -262,7 +262,7 @@ export class Hub {
     const native = adapter.caps.fork === 'native' && targetProfile.id === src.profileId && !!src.providerSessionId && !!anchor;
 
     const t = this.store.insertThread({
-      workspaceId: src.workspaceId, profileId: targetProfile.id, title: `${src.title} ⑂`, providerSessionId: null,
+      workspaceId: src.workspaceId, profileId: targetProfile.id, title: src.title.replace(/\s*⑂+$/, ''), providerSessionId: null,
       parentThreadId: src.id, forkPointSeq: atSeq,
       permissionMode: adapter.caps.modes.includes(src.permissionMode) ? src.permissionMode : adapter.caps.modes[0],
       // Same account keeps the model; another account starts on its own default.
