@@ -15,6 +15,7 @@ Run Claude Code, Codex, Cursor and any ACP agent on your always-on Mac, across *
 - **Search:** find any thread by title or message text, including settled ones.
 - **Approvals from your phone:** Allow, Allow for session, or Deny tool calls.
 - **Restart-safe:** if the Mac app restarts mid-turn, the thread is marked interrupted and any pending approval is closed, so nothing hangs.
+- **Push notifications:** your phone buzzes when an agent needs approval (Allow / Deny right in the notification on Android and desktop), finishes a long task, fails, or an account nears its plan limit. Turn them on per device in Settings. Needs HTTPS (your Tailscale address); on iPhone, add agent-plane to the Home Screen first.
 - **Lossless reconnect:** every event is stored with a sequence number. The phone resumes where it left off, and agents keep running while it's offline.
 
 Each profile is your own logged-in CLI, run locally through the official binary or SDK. agent-plane never reads, pools or proxies credentials.
