@@ -1,23 +1,38 @@
 // Create or clone projects for the "New workspace" launcher.
 import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
+import { DATA_DIR } from './db';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { searchPath } from './providers/types';
 
 const expand = (p: string) => resolve(p.replace(/^~(?=$|\/)/, homedir()));
 
-/** Where new projects go: the parent of existing workspaces if they share one, else ~/codes or ~. */
-export function defaultProjectsDir(workspaceDirs: string[]): string {
-  const parents = workspaceDirs.map((d) => resolve(expand(d), '..'));
-  const counts = new Map<string, number>();
-  for (const p of parents) counts.set(p, (counts.get(p) ?? 0) + 1);
-  const top = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
-  if (top && existsSync(top)) return top;
-  for (const c of ['codes', 'code', 'Code', 'projects', 'Projects', 'src', 'dev']) {
-    const p = join(homedir(), c);
-    if (existsSync(p) && statSync(p).isDirectory()) return p;
-  }
-  return homedir();
+/** Where new projects go: the saved setting, else ~/.agent-plane/projects (like T3's ~/.t3/projects). */
+export function projectsDir(saved: string | null): string {
+  const dir = saved ? expand(saved) : join(DATA_DIR, 'projects');
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+/** The signed-in GitHub user, via the gh CLI (null when gh is missing or logged out). */
+let ghCache: { at: number; login: string | null } | null = null;
+export async function githubLogin(): Promise<string | null> {
+  if (ghCache && Date.now() - ghCache.at < 5 * 60_000) return ghCache.login;
+  let login: string | null = null;
+  try {
+    const p = Bun.spawn(['gh', 'api', 'user', '-q', '.login'], { env: { ...process.env, PATH: searchPath() }, stdout: 'pipe', stderr: 'ignore' });
+    const out = (await new Response(p.stdout).text()).trim();
+    if ((await p.exited) === 0 && /^[\w-]+$/.test(out)) login = out;
+  } catch {}
+  ghCache = { at: Date.now(), login };
+  return login;
+}
+
+/** Show a folder in Finder on the Mac. */
+export async function revealInFinder(path: string) {
+  const dir = expand(path);
+  if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new Error('That folder does not exist.');
+  await run(['open', dir], dir, 10_000);
 }
 
 function safeName(name: string) {
@@ -48,13 +63,18 @@ export function repoNameFromUrl(url: string) {
   return safeName(m[1]);
 }
 
-export async function createProject(source: 'new' | 'git' | 'github', opts: { name?: string; url?: string; repo?: string; parent: string }) {
+export async function createProject(source: 'new' | 'git' | 'github', opts: { name?: string; url?: string; repo?: string; parent: string; githubPrivate?: boolean }) {
   mkdirSync(expand(opts.parent), { recursive: true });
   if (source === 'new') {
     const name = safeName(opts.name ?? '');
     const dir = freshDir(opts.parent, name);
     mkdirSync(dir, { recursive: true });
     await run(['git', 'init', '-q'], dir);
+    if (opts.githubPrivate) {
+      // gh needs a repo name without spaces; the folder keeps the name as typed.
+      const repoName = name.replace(/\s+/g, '-');
+      await run(['gh', 'repo', 'create', repoName, '--private', '--source', dir, '--remote', 'origin'], dir, 60_000);
+    }
     return { name, dir };
   }
   if (source === 'git') {

@@ -1,11 +1,11 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, resolve, sep } from 'node:path';
+import { resolve, sep } from 'node:path';
 import type { Attachment, Method, RpcMethods } from '@agent-plane/shared';
 import { UPLOAD_DIR } from './uploads';
 import type { Store } from './db';
 import { detectProfiles } from './detect';
-import { createProject, defaultProjectsDir } from './projects';
+import { createProject, githubLogin, projectsDir, revealInFinder } from './projects';
 import { adapters, type Hub } from './hub';
 
 /** Attachments must point at files this server wrote; clients can't name arbitrary paths. */
@@ -65,24 +65,32 @@ export function makeHandlers(store: Store, hub: Hub): Handlers {
     },
     'thread.unsubscribe': ({ threadId }, ctx) => { ctx.subscriptions.delete(threadId); return {}; },
 
-    'fs.home': () => ({ home: homedir(), projectsDir: defaultProjectsDir(store.listWorkspaces().map((w) => w.cwd)) }),
+    'fs.home': async () => ({ home: homedir(), projectsDir: projectsDir(store.getKv('projects_dir')), githubLogin: await githubLogin() }),
+    'fs.reveal': async ({ path }) => { await revealInFinder(path); return {}; },
+    'settings.setProjectsDir': ({ path }) => {
+      const abs = resolve(path.replace(/^~(?=$|\/)/, homedir()));
+      if (!existsSync(abs)) throw new Error(`${path} does not exist.`);
+      store.setKv('projects_dir', abs);
+      return { projectsDir: abs };
+    },
     'workspace.createFrom': async (p, ctx) => {
-      const parent = p.parent || defaultProjectsDir(store.listWorkspaces().map((w) => w.cwd));
-      const { name, dir } = await createProject(p.source, { name: p.name, url: p.url, repo: p.repo, parent });
+      const parent = p.parent || projectsDir(store.getKv('projects_dir'));
+      const { name, dir } = await createProject(p.source, { name: p.name, url: p.url, repo: p.repo, parent, githubPrivate: p.githubPrivate });
       const w = store.upsertWorkspace({ name, cwd: dir, defaultProfileId: p.defaultProfileId ?? store.listProfiles()[0]?.id ?? null });
       ctx.broadcastState();
       return w;
     },
     'fs.list': ({ path }) => {
-      const abs = resolve(path?.replace(/^~/, homedir()) || homedir());
-      let dirs: string[] = [];
+      const raw = (path ?? '').trim();
+      const abs = resolve(raw ? raw.replace(/^~(?=$|\/)/, homedir()) : homedir());
+      let dirs: string[];
       try {
         dirs = readdirSync(abs, { withFileTypes: true })
-          .filter((d) => d.isDirectory() && !d.name.startsWith('.'))
+          .filter((d) => (d.isDirectory() || d.isSymbolicLink()) && !d.name.startsWith('.'))
           .map((d) => d.name)
-          .sort((a, b) => a.localeCompare(b));
+          .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true }));
       } catch {
-        return { path: dirname(abs), dirs: [] };
+        throw new Error(`${raw || '~'} is not a folder you can open.`);
       }
       return { path: abs, dirs };
     },
