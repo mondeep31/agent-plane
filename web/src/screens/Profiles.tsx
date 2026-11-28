@@ -4,6 +4,7 @@ import type { Profile, ProviderKind } from '@agent-plane/shared';
 import { act, useStore } from '../store';
 import { Button, Field, Header, inputCls, PROVIDER_LABEL } from '../ui';
 import { LimitBars } from '../usage';
+import { ProviderLogo } from '../logos';
 import { rpc } from '../ws';
 
 const ENV_HINT: Record<ProviderKind, string> = {
@@ -61,7 +62,7 @@ export function Profiles() {
               </div>
               {suggested.map((s, i) => (
                 <div key={i} className="flex items-center gap-3 border-t border-border px-4 py-2.5">
-                  <span className="size-2 rounded-full" style={{ background: s.color }} />
+                  <ProviderLogo provider={s.provider} className="size-4" />
                   <div className="min-w-0 flex-1">
                     <div className="text-[13px] font-medium">{s.name}</div>
                     <div className="truncate font-mono text-2xs text-muted-foreground">{Object.entries(s.env).map(([k, v]) => `${k}=${v}`).join(' ') || s.command || 'default login'}</div>
@@ -81,7 +82,7 @@ export function Profiles() {
                 const env = Object.entries(p.env).map(([k, v]) => `${k}=${v}`).join(' ');
                 return (
                   <div key={p.id} className={`flex items-start gap-3 px-4 py-3 ${i ? 'border-t border-border' : ''}`}>
-                    <span className="mt-1.5 size-2 shrink-0 rounded-full" style={{ background: p.color }} />
+                    <span className="relative mt-0.5 shrink-0"><ProviderLogo provider={p.provider} className="size-4" /><span className="absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full ring-2 ring-card" style={{ background: p.color }} /></span>
                     <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                       <div className="flex items-center gap-2">
                         <span className="truncate text-[13px] font-medium">{p.name}</span>

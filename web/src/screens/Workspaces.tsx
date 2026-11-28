@@ -4,6 +4,7 @@ import type { Thread, Workspace } from '@agent-plane/shared';
 import { act, useStore } from '../store';
 import { Button, Field, Header, inputCls, StatusDot, timeAgo } from '../ui';
 import { Monogram, showLauncher } from '../launcher';
+import { ProviderLogo } from '../logos';
 import { worstWindow } from '../usage';
 import { rpc } from '../ws';
 
@@ -98,7 +99,7 @@ function SidebarLimits() {
         const color = pct >= 90 ? 'var(--error)' : pct >= 70 ? 'var(--warning)' : 'var(--muted-foreground)';
         return (
           <div key={p.id} className="flex items-center gap-2 text-2xs text-muted-foreground" title={`${p.name}: ${w!.label} ${pct}% used`}>
-            <span className="size-1.5 shrink-0 rounded-full" style={{ background: p.color }} />
+            <ProviderLogo provider={p.provider} className="size-3" />
             <span className="min-w-0 flex-1 truncate">{p.name}</span>
             <span className="h-1 w-10 shrink-0 overflow-hidden rounded-full bg-border"><span className="block h-full" style={{ width: `${pct}%`, background: color }} /></span>
             <span className="w-8 shrink-0 text-right tabular-nums">{pct}%</span>

@@ -6,6 +6,7 @@ import {
 import type { Attachment, StoredEvent, Thread } from '@agent-plane/shared';
 import { AttachButton, AttachmentChips, SentAttachments, useAttachments } from '../attach';
 import { DiffStat, DiffView } from '../diff';
+import { ProviderLogo } from '../logos';
 import { Markdown } from '../markdown';
 import { AgentPicker, type AgentChoice } from '../models';
 import { act, subscribe, unsubscribe, useStore } from '../store';
@@ -252,7 +253,7 @@ function BranchMenu({ threadId, seq }: { threadId: string; seq: number }) {
           <MenuLabel>Continue with</MenuLabel>
           {profiles.map((p) => (
             <MenuItem key={p.id} onClick={() => { close(); fork(p.id); }}>
-              <span className="mx-1 size-1.5 rounded-full" style={{ background: p.color }} />{p.name}
+              <ProviderLogo provider={p.provider} className="mx-0.5 size-3.5" />{p.name}
             </MenuItem>
           ))}
         </>

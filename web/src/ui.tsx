@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronLeft } from 'lucide-react';
 import type { Profile, Thread, ThreadStatus } from '@agent-plane/shared';
+import { ProviderLogo } from './logos';
 import { useStore } from './store';
 
 export const PROVIDER_LABEL: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', acp: 'ACP agent' };
@@ -32,7 +33,7 @@ export function ProfileTag({ profile, className = '' }: { profile?: Profile; cla
   if (!profile) return <span className="text-2xs text-muted-foreground">Unknown profile</span>;
   return (
     <span className={`inline-flex min-w-0 items-center gap-1.5 text-2xs text-muted-foreground ${className}`}>
-      <span className="size-1.5 shrink-0 rounded-full" style={{ background: profile.color }} />
+      <ProviderLogo provider={profile.provider} className="size-3" />
       <span className="truncate">{profile.name}</span>
     </span>
   );
