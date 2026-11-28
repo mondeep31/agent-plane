@@ -1,85 +1,100 @@
 import { useState } from 'react';
+import { Check, Plus, ScanSearch, X } from 'lucide-react';
 import type { Profile, ProviderKind } from '@agent-plane/shared';
 import { act, useStore } from '../store';
-import { Button, Field, inputCls, PROVIDER_LABEL, ProfileChip, TopBar } from '../ui';
+import { Button, Field, Header, inputCls, PROVIDER_LABEL } from '../ui';
 import { rpc } from '../ws';
 
 const ENV_HINT: Record<ProviderKind, string> = {
   claude: 'CLAUDE_CONFIG_DIR=~/.claude-work  (leave empty for your default login)',
   codex: 'CODEX_HOME=~/.codex-work  (leave empty for ~/.codex)',
-  cursor: 'CURSOR_API_KEY=… (optional; otherwise uses `cursor-agent login`)',
+  cursor: 'CURSOR_API_KEY=…  (optional; otherwise uses `cursor-agent login`)',
   acp: 'Any env vars the agent needs, one per line',
 };
 
+const COLORS = ['#a1a1aa', '#f97316', '#3b82f6', '#22c55e', '#eab308', '#a855f7', '#ec4899', '#14b8a6'];
+
 type Draft = Omit<Profile, 'id'> & { id?: string };
+type Probe = { ok: boolean; account?: string; error?: string } | 'loading';
 
 export function Profiles() {
   const { profiles, go } = useStore();
   const [editing, setEditing] = useState<Draft | null>(null);
   const [suggested, setSuggested] = useState<Omit<Profile, 'id'>[] | null>(null);
-  const [probes, setProbes] = useState<Record<string, { ok: boolean; account?: string; error?: string } | 'loading'>>({});
+  const [probes, setProbes] = useState<Record<string, Probe>>({});
 
   const probe = async (id: string) => {
     setProbes((p) => ({ ...p, [id]: 'loading' }));
     const r = await act(rpc('profile.probe', { id }));
-    setProbes((p) => ({ ...p, [id]: r ?? { ok: false, error: 'failed' } }));
+    setProbes((p) => ({ ...p, [id]: r ?? { ok: false, error: 'Check failed' } }));
   };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <TopBar title="Profiles" back={() => go({ name: 'home' })} />
-      <div className="gutter mx-auto flex w-full max-w-2xl flex-1 flex-col gap-3 overflow-y-auto py-4">
-        <p className="text-sm text-muted">
-          A profile is one logged-in agent account on this Mac. Each runs with its own config folder, so work and personal accounts never mix.
-        </p>
-        {profiles.map((p) => {
-          const pr = probes[p.id];
-          return (
-            <div key={p.id} className="flex flex-col gap-2 rounded-xl border border-line bg-panel p-3">
-              <div className="flex items-center gap-2">
-                <ProfileChip profile={p} />
-                <span className="text-xs text-muted">{PROVIDER_LABEL[p.provider]}</span>
-                <div className="ml-auto flex gap-1">
-                  <Button kind="ghost" onClick={() => probe(p.id)}>Check login</Button>
-                  <Button kind="ghost" onClick={() => setEditing(p)}>Edit</Button>
-                </div>
+      <Header title="Profiles" subtitle="Logged-in agent accounts on this Mac" back={() => go({ name: 'home' })}
+        right={!editing && (
+          <div className="flex gap-1">
+            <Button variant="ghost-muted" size="sm" onClick={async () => setSuggested((await act(rpc('profile.detect', {}))) ?? [])}><ScanSearch className="!size-3.5" />Detect</Button>
+            <Button size="sm" onClick={() => setEditing({ name: '', provider: 'claude', env: {}, command: null, color: COLORS[profiles.length % COLORS.length] })}><Plus className="!size-3.5" />Add</Button>
+          </div>
+        )} />
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="gutter lane flex flex-col gap-4 py-3">
+          <p className="px-1 text-xs leading-relaxed text-muted-foreground">
+            Each profile runs with its own config folder, so work and personal accounts never mix.
+          </p>
+
+          {suggested && (
+            <div className="overflow-hidden rounded-xl border border-dashed border-input">
+              <div className="flex items-center px-4 py-2 text-xs text-muted-foreground">
+                <span className="flex-1">{suggested.length ? 'Found on this Mac' : 'Nothing new found on this Mac'}</span>
+                <Button variant="ghost-muted" size="sm" className="!size-6 !px-0" aria-label="Dismiss" onClick={() => setSuggested(null)}><X className="!size-3.5" /></Button>
               </div>
-              {(Object.keys(p.env).length > 0 || p.command) && (
-                <div className="font-mono text-xs break-all text-muted">
-                  {Object.entries(p.env).map(([k, v]) => `${k}=${v}`).join(' ')} {p.command}
+              {suggested.map((s, i) => (
+                <div key={i} className="flex items-center gap-3 border-t border-border px-4 py-2.5">
+                  <span className="size-2 rounded-full" style={{ background: s.color }} />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[13px] font-medium">{s.name}</div>
+                    <div className="truncate font-mono text-2xs text-muted-foreground">{Object.entries(s.env).map(([k, v]) => `${k}=${v}`).join(' ') || s.command || 'default login'}</div>
+                  </div>
+                  <Button size="sm" onClick={async () => { await act(rpc('profile.upsert', s)); setSuggested((l) => l!.filter((x) => x !== s)); }}>Add</Button>
                 </div>
-              )}
-              {pr && (
-                <div className={`text-xs ${pr === 'loading' ? 'text-muted' : pr.ok ? 'text-ok' : 'text-danger'}`}>
-                  {pr === 'loading' ? 'Checking…' : pr.ok ? `✓ ${pr.account ?? 'ready'}` : `✗ ${pr.error}`}
-                </div>
-              )}
+              ))}
             </div>
-          );
-        })}
+          )}
 
-        {editing ? (
-          <ProfileForm initial={editing} onDone={() => setEditing(null)} />
-        ) : (
-          <div className="flex flex-wrap gap-2">
-            <Button onClick={() => setEditing({ name: '', provider: 'claude', env: {}, command: null, color: '#d97757' })}>+ Add profile</Button>
-            <Button kind="ghost" onClick={async () => setSuggested((await act(rpc('profile.detect', {}))) ?? [])}>Detect on this Mac</Button>
-          </div>
-        )}
+          {editing && <ProfileForm initial={editing} onDone={() => setEditing(null)} />}
 
-        {suggested && (
-          <div className="flex flex-col gap-2 rounded-xl border border-dashed border-line p-3">
-            <div className="text-sm font-medium">{suggested.length ? 'Found on this Mac' : 'Nothing new found'}</div>
-            {suggested.map((s, i) => (
-              <div key={i} className="flex items-center gap-2 text-sm">
-                <span className="h-2 w-2 rounded-full" style={{ background: s.color }} />
-                <span className="font-medium">{s.name}</span>
-                <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted">{Object.entries(s.env).map(([k, v]) => `${k}=${v}`).join(' ') || s.command || 'default login'}</span>
-                <Button onClick={async () => { await act(rpc('profile.upsert', s)); setSuggested((l) => l!.filter((x) => x !== s)); }}>Add</Button>
-              </div>
-            ))}
-          </div>
-        )}
+          {profiles.length > 0 && (
+            <div className="overflow-hidden rounded-xl border border-border bg-card">
+              {profiles.map((p, i) => {
+                const pr = probes[p.id];
+                const env = Object.entries(p.env).map(([k, v]) => `${k}=${v}`).join(' ');
+                return (
+                  <div key={p.id} className={`flex items-start gap-3 px-4 py-3 ${i ? 'border-t border-border' : ''}`}>
+                    <span className="mt-1.5 size-2 shrink-0 rounded-full" style={{ background: p.color }} />
+                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <div className="flex items-center gap-2">
+                        <span className="truncate text-[13px] font-medium">{p.name}</span>
+                        <span className="shrink-0 rounded border border-border px-1.5 text-2xs text-muted-foreground">{PROVIDER_LABEL[p.provider]}</span>
+                      </div>
+                      {(env || p.command) && <div className="truncate font-mono text-2xs text-muted-foreground">{env} {p.command}</div>}
+                      {pr && (
+                        <div className={`flex items-center gap-1 text-2xs ${pr === 'loading' ? 'shimmer' : pr.ok ? 'text-success' : 'text-error'}`}>
+                          {pr === 'loading' ? 'Checking login…' : pr.ok ? <><Check className="size-3" />{pr.account ?? 'Ready'}</> : <><X className="size-3" />{pr.error}</>}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex shrink-0 gap-1">
+                      <Button variant="ghost-muted" size="sm" onClick={() => probe(p.id)}>Check login</Button>
+                      <Button variant="ghost-muted" size="sm" onClick={() => setEditing(p)}>Edit</Button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -101,29 +116,35 @@ function ProfileForm({ initial, onDone }: { initial: Draft; onDone: () => void }
   };
 
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-line bg-panel p-4">
-      <div className="grid grid-cols-[1fr_auto] gap-3">
-        <Field label="Name"><input id="pf-name" className={inputCls} value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} placeholder="Claude · Work" /></Field>
-        <Field label="Color"><input id="pf-color" type="color" className="h-10 w-12 rounded-lg border border-line bg-panel" value={d.color} onChange={(e) => setD({ ...d, color: e.target.value })} /></Field>
-      </div>
+    <div className="flex flex-col gap-4 rounded-xl border border-border bg-card p-4">
+      <div className="text-[13px] font-medium">{d.id ? 'Edit profile' : 'New profile'}</div>
+      <Field label="Name"><input id="pf-name" className={inputCls} value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} placeholder="Claude · Work" /></Field>
       <Field label="Agent">
         <select id="pf-provider" className={inputCls} value={d.provider} onChange={(e) => setD({ ...d, provider: e.target.value as ProviderKind })}>
           {Object.entries(PROVIDER_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
       </Field>
+      <Field label="Color">
+        <div className="flex gap-2">
+          {COLORS.map((c) => (
+            <button key={c} type="button" aria-label={`Color ${c}`} onClick={() => setD({ ...d, color: c })}
+              className={`size-6 rounded-full border-2 ${d.color === c ? 'border-foreground' : 'border-transparent'}`} style={{ background: c }} />
+          ))}
+        </div>
+      </Field>
       <Field label="Environment" hint={ENV_HINT[d.provider]}>
-        <textarea id="pf-env" rows={2} className={`${inputCls} font-mono text-sm`} value={envText} onChange={(e) => setEnvText(e.target.value)} />
+        <textarea id="pf-env" rows={2} className={`${inputCls} !h-auto py-2 font-mono !text-xs`} value={envText} onChange={(e) => setEnvText(e.target.value)} />
       </Field>
       <Field label={d.provider === 'acp' ? 'Command' : 'Binary path (optional)'}
-        hint={d.provider === 'acp' ? 'e.g. gemini --experimental-acp' : 'Leave empty to use the one on PATH'}>
-        <input id="pf-command" className={`${inputCls} font-mono text-sm`} value={d.command ?? ''} onChange={(e) => setD({ ...d, command: e.target.value })} />
+        hint={d.provider === 'acp' ? 'For example: gemini --experimental-acp' : 'Leave empty to use the one on your PATH'}>
+        <input id="pf-command" className={`${inputCls} font-mono !text-xs`} value={d.command ?? ''} onChange={(e) => setD({ ...d, command: e.target.value })} />
       </Field>
       <div className="flex flex-wrap gap-2">
-        <Button kind="primary" onClick={save} disabled={d.provider === 'acp' && !d.command?.trim()}>Save</Button>
-        <Button kind="ghost" onClick={onDone}>Cancel</Button>
+        <Button variant="primary" onClick={save} disabled={d.provider === 'acp' && !d.command?.trim()}>Save</Button>
+        <Button variant="ghost-muted" onClick={onDone}>Cancel</Button>
         {d.id && (confirmDelete
-          ? <Button kind="danger" className="ml-auto" onClick={async () => { await act(rpc('profile.delete', { id: d.id! })); onDone(); }}>Confirm delete</Button>
-          : <Button kind="ghost" className="ml-auto text-danger" onClick={() => setConfirmDelete(true)}>Delete</Button>)}
+          ? <Button variant="destructive" className="ml-auto" onClick={async () => { await act(rpc('profile.delete', { id: d.id! })); onDone(); }}>Confirm delete</Button>
+          : <Button variant="ghost-muted" className="ml-auto hover:!text-error" onClick={() => setConfirmDelete(true)}>Delete</Button>)}
       </div>
     </div>
   );
