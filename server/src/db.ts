@@ -38,6 +38,8 @@ export function openDb(path = join(DATA_DIR, 'agent-plane.sqlite')) {
 function migrate(db: Database) {
   const cols = new Set((db.query('PRAGMA table_info(threads)').all() as any[]).map((c) => c.name));
   if (!cols.has('usage_json')) db.exec('ALTER TABLE threads ADD COLUMN usage_json TEXT');
+  if (!cols.has('model')) db.exec('ALTER TABLE threads ADD COLUMN model TEXT');
+  if (!cols.has('effort')) db.exec('ALTER TABLE threads ADD COLUMN effort TEXT');
 }
 
 const id = () => crypto.randomUUID();
@@ -53,6 +55,8 @@ const rowToThread = (r: any): Thread => ({
   providerSessionId: r.provider_session_id, parentThreadId: r.parent_thread_id, forkPointSeq: r.fork_point_seq,
   status: r.status, settledAt: r.settled_at, permissionMode: r.permission_mode, lastLine: r.last_line,
   usage: r.usage_json ? JSON.parse(r.usage_json) : null,
+  model: r.model ?? null,
+  effort: r.effort ?? null,
   createdAt: r.created_at, updatedAt: r.updated_at,
 });
 
@@ -121,20 +125,20 @@ export class Store {
     const r = this.db.query('SELECT * FROM threads WHERE id = ?').get(tid);
     return r ? rowToThread(r) : null;
   }
-  insertThread(t: Omit<Thread, 'id' | 'createdAt' | 'updatedAt' | 'lastLine' | 'status' | 'settledAt' | 'usage'>): Thread {
+  insertThread(t: Omit<Thread, 'id' | 'createdAt' | 'updatedAt' | 'lastLine' | 'status' | 'settledAt' | 'usage' | 'model' | 'effort'> & { model?: string | null; effort?: string | null }): Thread {
     const now = Date.now();
-    const full: Thread = { ...t, id: id(), createdAt: now, updatedAt: now, lastLine: '', status: 'idle', settledAt: null, usage: null };
+    const full: Thread = { model: null, effort: null, ...t, id: id(), createdAt: now, updatedAt: now, lastLine: '', status: 'idle', settledAt: null, usage: null };
     this.db.query(`INSERT INTO threads (id, workspace_id, profile_id, title, provider_session_id, parent_thread_id,
-      fork_point_seq, status, settled_at, permission_mode, last_line, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 'idle', NULL, ?, '', ?, ?)`)
+      fork_point_seq, status, settled_at, permission_mode, model, effort, last_line, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'idle', NULL, ?, ?, ?, '', ?, ?)`)
       .run(full.id, full.workspaceId, full.profileId, full.title, full.providerSessionId, full.parentThreadId,
-        full.forkPointSeq, full.permissionMode, now, now);
+        full.forkPointSeq, full.permissionMode, full.model, full.effort, now, now);
     return full;
   }
-  updateThread(tid: string, patch: Partial<Pick<Thread, 'title' | 'providerSessionId' | 'status' | 'settledAt' | 'permissionMode' | 'lastLine'>>): Thread {
+  updateThread(tid: string, patch: Partial<Pick<Thread, 'title' | 'providerSessionId' | 'status' | 'settledAt' | 'permissionMode' | 'lastLine' | 'model' | 'effort'>>): Thread {
     const cols: Record<string, string> = {
       title: 'title', providerSessionId: 'provider_session_id', status: 'status', settledAt: 'settled_at',
-      permissionMode: 'permission_mode', lastLine: 'last_line',
+      permissionMode: 'permission_mode', lastLine: 'last_line', model: 'model', effort: 'effort',
     };
     const sets: string[] = [];
     const vals: any[] = [];
