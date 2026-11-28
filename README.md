@@ -3,10 +3,11 @@
 Run Claude Code, Codex, Cursor and any ACP agent on your always-on Mac, across **multiple accounts**, and drive them from your phone.
 
 - **Profiles:** one per logged-in account (e.g. Claude work-1, Claude work-2, Claude personal, Codex, Cursor). Each runs with its own `CLAUDE_CONFIG_DIR` / `CODEX_HOME`, so accounts never mix.
-- **Workspaces:** named project folders. Each has a dashboard of agent threads, with the ones that need you sorted to the top.
+- **Workspaces:** named project folders. Each lists its active threads, with the ones that need you sorted to the top. On desktop the sidebar nests each workspace's threads under it.
 - **Branch from here:** fork any thread at any finished turn. Same profile uses the provider's native fork (Claude, Codex). A different profile or provider gets a transcript handoff.
 - **Settle:** mark a thread done and it drops off the dashboard. Sending it a new message brings it back.
 - **Approvals from your phone:** Allow, Allow for session, or Deny tool calls.
+- **Restart-safe:** if the Mac app restarts mid-turn, the thread is marked interrupted and any pending approval is closed, so nothing hangs.
 - **Lossless reconnect:** every event is stored with a sequence number. The phone resumes where it left off, and agents keep running while it's offline.
 
 Each profile is your own logged-in CLI, run locally through the official binary or SDK. agent-plane never reads, pools or proxies credentials.
@@ -30,7 +31,7 @@ Mac webview / browser ─────────────┤
 | `shared/protocol.ts` | Wire types shared by server and web |
 | `server/src/hub.ts` | Live sessions, event persistence and fan-out, fork/settle |
 | `server/src/providers/*` | One adapter per agent type, plus `handoff.ts` for transcript forks |
-| `web/` | React + Tailwind PWA (one UI for Mac and phone) |
+| `web/` | React + Tailwind PWA (one UI for Mac and phone). Neutral black/zinc theme that follows the system light/dark setting |
 | `mac/` | Tauri v2 menu-bar app that runs the server as a sidecar |
 
 ## Run it
