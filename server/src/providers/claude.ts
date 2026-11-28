@@ -1,7 +1,7 @@
 // Claude Code via the official Agent SDK. Each profile = its own CLAUDE_CONFIG_DIR.
 import { query, type CanUseTool, type PermissionMode as ClaudeMode, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { readFile } from 'node:fs/promises';
-import type { Attachment, LimitWindow, PermissionMode, Profile } from '@agent-plane/shared';
+import type { Attachment, LimitWindow, ModelOption, PermissionMode, Profile } from '@agent-plane/shared';
 import { claudeToolDiff } from './diff';
 import { asText, attachmentNote, isImage, profileEnv, resolveBin, truncate, type ProviderAdapter, type ProviderSession, type StartOpts } from './types';
 
@@ -116,6 +116,8 @@ export const claudeAdapter: ProviderAdapter = {
         settingSources: ['user', 'project', 'local'],
         systemPrompt: { type: 'preset', preset: 'claude_code' },
         pathToClaudeCodeExecutable: claudeExecutable(o.profile),
+        ...(o.model ? { model: o.model } : {}),
+        ...(o.effort ? { effort: o.effort } : {}),
         ...(o.fork
           ? { resume: o.fork.fromSessionId, forkSession: true, ...(o.fork.at ? { resumeSessionAt: o.fork.at } : {}) }
           : o.resumeId ? { resume: o.resumeId } : {}),
@@ -206,8 +208,39 @@ export const claudeAdapter: ProviderAdapter = {
       },
       async interrupt() { await q.interrupt(); },
       async setMode(mode) { await q.setPermissionMode(MODE_MAP[mode]); },
+      async setModel(model, effort) {
+        // Both apply from the next request; the CLI keeps the conversation.
+        await q.setModel(model ?? undefined);
+        await q.applyFlagSettings({ effortLevel: (effort ?? null) as any });
+      },
       async close() { input.end(); q.close(); },
     };
+  },
+
+  async models(profile: Profile): Promise<ModelOption[]> {
+    const input = new InputQueue();
+    const q = query({ prompt: input, options: { env: profileEnv(profile), pathToClaudeCodeExecutable: claudeExecutable(profile) } });
+    try {
+      const list = await Promise.race([
+        q.supportedModels(),
+        new Promise<never>((_, rej) => setTimeout(() => rej(new Error('Timed out listing Claude models')), 20000)),
+      ]);
+      // "default" is an alias for one of the others: mark the first model it resolves to instead of listing it twice.
+      const def = list.find((m) => m.value === 'default');
+      const resolved = (m: { value: string; resolvedModel?: string }) => m.resolvedModel ?? m.value;
+      const rows = list.filter((m) => m.value !== 'default');
+      const defIdx = def ? rows.findIndex((m) => resolved(m) === resolved(def)) : -1;
+      return rows.map((m, i) => ({
+        id: m.value,
+        name: m.displayName,
+        description: m.description,
+        efforts: m.supportedEffortLevels ?? [],
+        isDefault: i === defIdx,
+      }));
+    } finally {
+      input.end();
+      q.close();
+    }
   },
 
   async limits(profile: Profile) {
