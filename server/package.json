@@ -11,9 +11,11 @@
     "@agent-plane/shared": "workspace:*",
     "@anthropic-ai/claude-agent-sdk": "^0.3.332",
     "diff": "8.0.2",
-    "qrcode": "1.5.4"
+    "qrcode": "1.5.4",
+    "web-push": "3.6.7"
   },
   "devDependencies": {
-    "@types/qrcode": "^1.5.6"
+    "@types/qrcode": "^1.5.6",
+    "@types/web-push": "3.6.4"
   }
 }
