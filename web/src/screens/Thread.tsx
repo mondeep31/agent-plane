@@ -3,16 +3,20 @@ import {
   ArrowUp, Check, ChevronRight, CircleAlert, FilePen, GitBranch, Globe, Info, Loader2, MoreHorizontal,
   Pencil, RotateCcw, ShieldAlert, Square, SquareTerminal, Trash2, Wrench, X,
 } from 'lucide-react';
-import type { PermissionMode, StoredEvent } from '@agent-plane/shared';
+import type { Attachment, PermissionMode, StoredEvent, Thread } from '@agent-plane/shared';
+import { AttachButton, AttachmentChips, SentAttachments, useAttachments } from '../attach';
+import { DiffStat, DiffView } from '../diff';
+import { Markdown } from '../markdown';
 import { act, subscribe, unsubscribe, useStore } from '../store';
 import { Button, Header, Menu, MenuItem, MenuLabel, MODE_LABEL, ProfileTag, selectCls, StatusLabel, useProfile } from '../ui';
+import { ContextMeter } from '../usage';
 import { rpc } from '../ws';
 
 type Item =
-  | { kind: 'user'; seq: number; text: string }
+  | { kind: 'user'; seq: number; text: string; attachments?: Attachment[] }
   | { kind: 'assistant'; seq: number; id: string; text: string }
   | { kind: 'reasoning'; seq: number; text: string }
-  | { kind: 'tool'; seq: number; id: string; name: string; input: string; output?: string; isError?: boolean }
+  | { kind: 'tool'; seq: number; id: string; name: string; input: string; diff?: string; output?: string; isError?: boolean }
   | { kind: 'approval'; seq: number; id: string; title: string; detail: string; decision?: string }
   | { kind: 'note'; seq: number; text: string; tone: 'info' | 'error' }
   | { kind: 'turn_end'; seq: number };
@@ -25,7 +29,7 @@ function fold(events: StoredEvent[]): Item[] {
   const byApproval = new Map<string, Extract<Item, { kind: 'approval' }>>();
   for (const { seq, event: e } of events) {
     switch (e.type) {
-      case 'user': items.push({ kind: 'user', seq, text: e.text }); break;
+      case 'user': items.push({ kind: 'user', seq, text: e.text, attachments: e.attachments }); break;
       case 'text_delta':
       case 'text': {
         const cur = byText.get(e.id);
@@ -34,7 +38,7 @@ function fold(events: StoredEvent[]): Item[] {
         break;
       }
       case 'reasoning': items.push({ kind: 'reasoning', seq, text: e.text }); break;
-      case 'tool_call': { const it = { kind: 'tool' as const, seq, id: e.id, name: e.name, input: e.input }; byTool.set(e.id, it); items.push(it); break; }
+      case 'tool_call': { const it = { kind: 'tool' as const, seq, id: e.id, name: e.name, input: e.input, diff: e.diff }; byTool.set(e.id, it); items.push(it); break; }
       case 'tool_result': { const it = byTool.get(e.id); if (it) { it.output = e.output; it.isError = e.isError; it.seq = seq; } break; }
       case 'approval_request': { const it = { kind: 'approval' as const, seq, id: e.id, title: e.title, detail: e.detail }; byApproval.set(e.id, it); items.push(it); break; }
       case 'approval_resolved': { const it = byApproval.get(e.id); if (it) it.decision = e.decision; break; }
@@ -73,11 +77,24 @@ export function ThreadView({ id }: { id: string }) {
   const [renaming, setRenaming] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
+  const focusSeq = useStore((s) => s.focusSeq);
   useEffect(() => { subscribe(id).catch(() => {}); return () => unsubscribe(id); }, [id]);
   useLayoutEffect(() => {
     const el = scroller.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [list]);
+    if (!el) return;
+    if (focusSeq != null) {
+      const target = el.querySelector<HTMLElement>(`[data-seq="${focusSeq}"]`);
+      if (target) {
+        stick.current = false;
+        target.scrollIntoView({ block: 'center' });
+        target.classList.add('ring-2', 'ring-warning/50', 'rounded-lg');
+        setTimeout(() => target.classList.remove('ring-2', 'ring-warning/50'), 2000);
+        useStore.setState({ focusSeq: null });
+        return;
+      }
+    }
+    if (stick.current) el.scrollTop = el.scrollHeight;
+  }, [list, focusSeq]);
 
   if (!t) return <div className="p-6 text-[13px] text-muted-foreground">Thread not found.</div>;
   const modes = (profile && caps[profile.provider]?.modes) || [];
@@ -130,12 +147,12 @@ export function ThreadView({ id }: { id: string }) {
         <div className="gutter lane flex flex-col gap-4 py-4">
           {list.map((b, i) => b.kind === 'work'
             ? <WorkGroup key={`w${b.tools[0].seq}`} tools={b.tools} />
-            : <ItemView key={`${b.item.kind}${b.item.seq}-${i}`} it={b.item} threadId={id} />)}
+            : <div key={`${b.item.kind}${b.item.seq}-${i}`} data-seq={b.item.seq} className="flex flex-col"><ItemView it={b.item} threadId={id} /></div>)}
           {t.status === 'running' && <div className="shimmer text-[13px]">Working…</div>}
         </div>
       </div>
 
-      <Composer threadId={id} busy={busy}
+      <Composer threadId={id} busy={busy} thread={t}
         footer={
           <>
             <ProfileTag profile={profile} className="px-1.5" />
@@ -163,13 +180,16 @@ function toolIcon(name: string) {
 function WorkGroup({ tools }: { tools: Extract<Item, { kind: 'tool' }>[] }) {
   const running = tools.some((t) => t.output === undefined);
   const failed = tools.filter((t) => t.isError).length;
+  const edits = tools.filter((t) => t.diff).length;
   const [open, setOpen] = useState(false);
   return (
     <div className="flex flex-col">
       <button onClick={() => setOpen((v) => !v)} className="flex items-center gap-1.5 self-start rounded-md py-0.5 text-xs text-muted-foreground hover:text-foreground">
         <ChevronRight className={`size-3.5 transition-transform ${open ? 'rotate-90' : ''}`} />
         {running ? <span className="shimmer">Working</span> : <span>{tools.length} tool {tools.length === 1 ? 'call' : 'calls'}</span>}
+        {edits > 0 && <span>· {edits} {edits === 1 ? 'edit' : 'edits'}</span>}
         {failed > 0 && <span className="text-error">· {failed} failed</span>}
+        {edits > 0 && <DiffStat diff={tools.filter((t) => t.diff).map((t) => t.diff).join('\n')} />}
       </button>
       {open && (
         <div className="mt-1.5 ml-1.5 flex flex-col border-l border-border pl-3">
@@ -190,13 +210,14 @@ function ToolRow({ t, compact }: { t: Extract<Item, { kind: 'tool' }>; compact?:
         <Icon className="size-3.5 shrink-0" />
         <span className="shrink-0 font-medium text-foreground/80">{t.name}</span>
         <span className="min-w-0 flex-1 truncate font-mono text-2xs">{t.input.split('\n')[0]}</span>
+        {t.diff && <DiffStat diff={t.diff} />}
         {t.output === undefined ? <Loader2 className="size-3.5 shrink-0 animate-spin" />
           : t.isError ? <X className="size-3.5 shrink-0 text-error" /> : <Check className="size-3.5 shrink-0 text-success" />}
       </button>
       {open && (
         <div className="my-1 overflow-hidden rounded-lg border border-border bg-card">
-          <pre className="max-h-64 overflow-auto px-3 py-2 font-mono text-2xs whitespace-pre-wrap">{t.input}</pre>
-          {t.output !== undefined && <pre className={`max-h-64 overflow-auto border-t border-border px-3 py-2 font-mono text-2xs whitespace-pre-wrap ${t.isError ? 'text-error' : 'text-muted-foreground'}`}>{t.output}</pre>}
+          {t.diff ? <DiffView diff={t.diff} /> : <pre className="max-h-64 overflow-auto px-3 py-2 font-mono text-2xs whitespace-pre-wrap">{t.input}</pre>}
+          {t.output !== undefined && !(t.diff && !t.isError) && <pre className={`max-h-64 overflow-auto border-t border-border px-3 py-2 font-mono text-2xs whitespace-pre-wrap ${t.isError ? 'text-error' : 'text-muted-foreground'}`}>{t.output}</pre>}
         </div>
       )}
     </div>
@@ -235,9 +256,14 @@ function ItemView({ it, threadId }: { it: Item; threadId: string }) {
   const [open, setOpen] = useState(false);
   switch (it.kind) {
     case 'user':
-      return <div className="prose-msg max-w-[85%] self-end rounded-2xl rounded-br-md bg-message px-3.5 py-2 text-[14px]">{it.text}</div>;
+      return (
+        <div className="flex max-w-[85%] flex-col items-end gap-1.5 self-end">
+          {it.attachments?.length ? <SentAttachments items={it.attachments} /> : null}
+          {it.text && <div className="prose-msg rounded-2xl rounded-br-md bg-message px-3.5 py-2 text-[14px]">{it.text}</div>}
+        </div>
+      );
     case 'assistant':
-      return <div className="prose-msg text-[14px]"><Markdownish text={it.text} /></div>;
+      return <div className="text-[14px]"><Markdown text={it.text} /></div>;
     case 'reasoning':
       return (
         <button onClick={() => setOpen((v) => !v)} className="flex flex-col items-start gap-1 text-left text-xs text-muted-foreground hover:text-foreground">
@@ -284,48 +310,42 @@ function ApprovalCard({ it, threadId }: { it: Extract<Item, { kind: 'approval' }
   );
 }
 
-/** Tiny formatter: fenced code blocks and inline code. Everything else stays as text. */
-function Markdownish({ text }: { text: string }) {
-  const parts = text.split(/```[\w-]*\n?([\s\S]*?)(?:```|$)/g);
-  return (
-    <>
-      {parts.map((p, i) =>
-        i % 2 ? <pre key={i}>{p}</pre> : (
-          <span key={i}>{p.split(/(`[^`\n]+`)/g).map((s, j) => (s.startsWith('`') && s.endsWith('`') && s.length > 2 ? <code key={j}>{s.slice(1, -1)}</code> : s))}</span>
-        ),
-      )}
-    </>
-  );
-}
-
-function Composer({ threadId, busy, footer, note }: { threadId: string; busy: boolean; footer: React.ReactNode; note?: string }) {
+function Composer({ threadId, busy, footer, note, thread }: { threadId: string; busy: boolean; footer: React.ReactNode; note?: string; thread: Thread }) {
   const key = `draft:${threadId}`;
   const [text, setText] = useState(() => { try { return localStorage.getItem(key) ?? ''; } catch { return ''; } });
+  const att = useAttachments();
   useEffect(() => { try { text ? localStorage.setItem(key, text) : localStorage.removeItem(key); } catch {} }, [key, text]);
+  const canSend = (text.trim() || att.items.length) && !att.busy;
   const send = async () => {
+    if (!canSend) return;
     const v = text.trim();
-    if (!v) return;
+    const attachments = att.items;
     setText('');
-    await act(rpc('thread.send', { threadId, text: v }));
+    att.clear();
+    await act(rpc('thread.send', { threadId, text: v, attachments }));
   };
   return (
     <div className="safe-bottom gutter pt-1">
       <div className="lane">
         {note && <div className="px-2 pb-1.5 text-2xs text-muted-foreground">{note}</div>}
-        <div className="rounded-2xl border border-input bg-card shadow-xs/5 focus-within:border-foreground/25">
+        <div className="rounded-2xl border border-input bg-card shadow-xs/5 focus-within:border-foreground/25" onDrop={att.onDrop} onDragOver={(e) => e.preventDefault()}>
+          {(att.items.length > 0 || att.busy) && <div className="px-3 pt-3"><AttachmentChips items={att.items} busy={att.busy} onRemove={att.remove} /></div>}
           <textarea id="composer" rows={1} placeholder={busy ? 'Agent is working. Send a follow-up or stop it…' : 'Reply…'} value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => setText(e.target.value)} onPaste={att.onPaste}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); send(); } }}
             className="block max-h-48 min-h-[44px] w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-[16px] outline-none placeholder:text-muted-foreground/70 sm:text-[14px]"
             style={{ fieldSizing: 'content' } as any} />
           <div className="flex items-center gap-1 px-2 pb-2">
+            <AttachButton onFiles={att.add} />
             {footer}
-            {busy && !text.trim() ? (
-              <Button variant="outline" size="icon" className="ml-auto !size-8 rounded-full" aria-label="Stop" onClick={() => act(rpc('thread.interrupt', { threadId }))}>
+            <span className="ml-auto" />
+            <ContextMeter usage={thread.usage} />
+            {busy && !canSend ? (
+              <Button variant="outline" size="icon" className="!size-8 rounded-full" aria-label="Stop" onClick={() => act(rpc('thread.interrupt', { threadId }))}>
                 <Square className="!size-3 fill-current" />
               </Button>
             ) : (
-              <Button variant="primary" size="icon" className="ml-auto !size-8 rounded-full" aria-label="Send" onClick={send} disabled={!text.trim()}>
+              <Button variant="primary" size="icon" className="!size-8 rounded-full" aria-label="Send" onClick={send} disabled={!canSend}>
                 <ArrowUp />
               </Button>
             )}
