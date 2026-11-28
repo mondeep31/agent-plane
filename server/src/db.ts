@@ -2,7 +2,7 @@ import { Database } from 'bun:sqlite';
 import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { AgentEvent, Profile, StoredEvent, Thread, Workspace } from '@agent-plane/shared';
+import type { AgentEvent, ContextUsage, Profile, ProfileUsage, SearchHit, StoredEvent, Thread, Workspace } from '@agent-plane/shared';
 
 export const DATA_DIR = process.env.AGENT_PLANE_HOME ?? join(homedir(), '.agent-plane');
 
@@ -30,7 +30,14 @@ export function openDb(path = join(DATA_DIR, 'agent-plane.sqlite')) {
   const db = new Database(path, { create: true });
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
   db.exec(SCHEMA);
+  migrate(db);
   return new Store(db);
+}
+
+/** Additive migrations for databases created by earlier versions. */
+function migrate(db: Database) {
+  const cols = new Set((db.query('PRAGMA table_info(threads)').all() as any[]).map((c) => c.name));
+  if (!cols.has('usage_json')) db.exec('ALTER TABLE threads ADD COLUMN usage_json TEXT');
 }
 
 const id = () => crypto.randomUUID();
@@ -45,6 +52,7 @@ const rowToThread = (r: any): Thread => ({
   id: r.id, workspaceId: r.workspace_id, profileId: r.profile_id, title: r.title,
   providerSessionId: r.provider_session_id, parentThreadId: r.parent_thread_id, forkPointSeq: r.fork_point_seq,
   status: r.status, settledAt: r.settled_at, permissionMode: r.permission_mode, lastLine: r.last_line,
+  usage: r.usage_json ? JSON.parse(r.usage_json) : null,
   createdAt: r.created_at, updatedAt: r.updated_at,
 });
 
@@ -113,9 +121,9 @@ export class Store {
     const r = this.db.query('SELECT * FROM threads WHERE id = ?').get(tid);
     return r ? rowToThread(r) : null;
   }
-  insertThread(t: Omit<Thread, 'id' | 'createdAt' | 'updatedAt' | 'lastLine' | 'status' | 'settledAt'>): Thread {
+  insertThread(t: Omit<Thread, 'id' | 'createdAt' | 'updatedAt' | 'lastLine' | 'status' | 'settledAt' | 'usage'>): Thread {
     const now = Date.now();
-    const full: Thread = { ...t, id: id(), createdAt: now, updatedAt: now, lastLine: '', status: 'idle', settledAt: null };
+    const full: Thread = { ...t, id: id(), createdAt: now, updatedAt: now, lastLine: '', status: 'idle', settledAt: null, usage: null };
     this.db.query(`INSERT INTO threads (id, workspace_id, profile_id, title, provider_session_id, parent_thread_id,
       fork_point_seq, status, settled_at, permission_mode, last_line, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, 'idle', NULL, ?, '', ?, ?)`)
@@ -139,6 +147,51 @@ export class Store {
     this.db.query(`UPDATE threads SET ${sets.join(', ')} WHERE id = ?`).run(...vals);
     return this.getThread(tid)!;
   }
+  /** Usage updates don't bump updated_at, so they don't reorder the thread list. */
+  setThreadUsage(tid: string, usage: ContextUsage): Thread | null {
+    this.db.query('UPDATE threads SET usage_json = ? WHERE id = ?').run(JSON.stringify(usage), tid);
+    return this.getThread(tid);
+  }
+
+  // per-profile plan limits (latest snapshot)
+  getLimits(): Record<string, ProfileUsage> {
+    const out: Record<string, ProfileUsage> = {};
+    for (const r of this.db.query("SELECT k, v FROM kv WHERE k LIKE 'limits:%'").all() as any[]) out[r.k.slice(7)] = JSON.parse(r.v);
+    return out;
+  }
+  setLimits(profileId: string, u: ProfileUsage) {
+    this.setKv(`limits:${profileId}`, JSON.stringify(u));
+  }
+
+  /** Case-insensitive search over thread titles and user/assistant messages. */
+  search(query: string, workspaceId?: string, limit = 50): SearchHit[] {
+    const q = query.trim();
+    if (!q) return [];
+    const like = `%${q.replace(/[%_\\]/g, (c) => '\\' + c)}%`;
+    const ws = workspaceId ? 'AND t.workspace_id = ?' : '';
+    const args = workspaceId ? [like, workspaceId] : [like];
+    const hits: SearchHit[] = [];
+    for (const r of this.db.query(`SELECT t.id FROM threads t WHERE t.title LIKE ? ESCAPE '\\' ${ws} ORDER BY t.updated_at DESC LIMIT ${limit}`).all(...args) as any[])
+      hits.push({ threadId: r.id, seq: null, snippet: '' });
+    const rows = this.db.query(`SELECT e.thread_id, e.seq, e.payload_json FROM events e JOIN threads t ON t.id = e.thread_id
+      WHERE e.payload_json LIKE ? ESCAPE '\\' ${ws}
+      AND (json_extract(e.payload_json, '$.type') IN ('user', 'text'))
+      ORDER BY e.seq DESC LIMIT ${limit * 4}`).all(...args) as any[];
+    const seen = new Set(hits.map((h) => h.threadId));
+    const lower = q.toLowerCase();
+    for (const r of rows) {
+      if (seen.has(r.thread_id)) continue;
+      const text: string = JSON.parse(r.payload_json).text ?? '';
+      const i = text.toLowerCase().indexOf(lower);
+      if (i < 0) continue; // matched JSON syntax, not the text
+      seen.add(r.thread_id);
+      const start = Math.max(0, i - 50);
+      hits.push({ threadId: r.thread_id, seq: r.seq, snippet: (start ? '…' : '') + text.slice(start, i + q.length + 80).replace(/\s+/g, ' ') });
+      if (hits.length >= limit) break;
+    }
+    return hits;
+  }
+
   deleteThread(tid: string) {
     this.db.transaction(() => {
       this.db.query('DELETE FROM events WHERE thread_id = ?').run(tid);
