@@ -7,6 +7,8 @@ import { connectPage, isLocal } from './connect';
 import { openDb } from './db';
 import { Hub } from './hub';
 import { getSettings } from './settings';
+import { startTunnel, stopTunnel, tunnelStatus } from './tunnel';
+import { accessConfig, verifyAccess, viaTunnel } from './access';
 import { checkActionToken, NotificationService, webPushSender } from './push';
 import { makeHandlers, type ConnCtx } from './rpc';
 import { handleUpload, MAX_UPLOAD, pruneUploads, serveUpload } from './uploads';
@@ -41,6 +43,7 @@ function scheduleUsageRefresh() {
   return () => timer && clearTimeout(timer);
 }
 scheduleUsageRefresh();
+startTunnel();
 pruneUploads();
 setInterval(pruneUploads, 24 * 3600 * 1000);
 const notifications = new NotificationService(store, token, webPushSender(store));
@@ -96,8 +99,14 @@ const server = Bun.serve<WsData>({
   port: PORT,
   idleTimeout: 120,
   maxRequestBodySize: MAX_UPLOAD * 1.1,
-  fetch(req, srv) {
+  async fetch(req, srv) {
     const url = new URL(req.url);
+    // Through the Cloudflare tunnel, every request must also carry a valid Access login once
+    // Access is configured (defence in depth on top of the pairing token).
+    if (viaTunnel(req)) {
+      const cfg = accessConfig(store);
+      if (cfg && !(await verifyAccess(req, cfg).catch(() => false))) return new Response('Cloudflare Access login required', { status: 403 });
+    }
     if (url.pathname === '/pair') return pairResponse(url, token);
     if (url.pathname === '/healthz') return new Response('ok');
     // Static shell is public (contains no data); everything else needs auth.
@@ -154,8 +163,10 @@ const server = Bun.serve<WsData>({
 console.log(`agent-plane listening on http://${server.hostname}:${server.port}`);
 console.log(`Pair this browser: http://${server.hostname}:${server.port}/pair?t=${token}`);
 console.log(`Connect your phone: http://${server.hostname}:${server.port}/connect`);
+setTimeout(() => { const t = tunnelStatus(); if (t.configured) console.log(`Cloudflare tunnel: https://${t.hostname} (${t.running ? 'connected' : t.lastError ?? 'starting'})`); }, 8000);
 
 const shutdown = async () => {
+  stopTunnel();
   server.stop();
   process.exit(0);
 };
