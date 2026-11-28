@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
-import type { AgentEvent, ApprovalDecision, Attachment, ContextUsage, PermissionMode, Profile, ProfileUsage, ProviderCaps, ProviderKind } from '@agent-plane/shared';
+import type { AgentEvent, ApprovalDecision, Attachment, ContextUsage, ModelOption, PermissionMode, Profile, ProfileUsage, ProviderCaps, ProviderKind } from '@agent-plane/shared';
 
 export interface SessionCallbacks {
   emit: (e: AgentEvent) => void;
@@ -18,6 +18,9 @@ export interface StartOpts {
   profile: Profile;
   cwd: string;
   mode: PermissionMode;
+  /** null = agent default. */
+  model: string | null;
+  effort: string | null;
   /** Native session to resume. */
   resumeId?: string | null;
   /** Native fork: start from this native session (and optionally a point within it). */
@@ -30,6 +33,8 @@ export interface ProviderSession {
   send(text: string, attachments?: Attachment[]): Promise<void>;
   interrupt(): Promise<void>;
   setMode?(mode: PermissionMode): Promise<void>;
+  /** Switch model/effort; applies from the next turn. */
+  setModel?(model: string | null, effort: string | null): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -40,6 +45,8 @@ export interface ProviderAdapter {
   probe(profile: Profile): Promise<{ ok: boolean; account?: string; error?: string }>;
   /** Plan rate-limit windows for the account, if the provider exposes them. */
   limits?(profile: Profile): Promise<Omit<ProfileUsage, 'updatedAt'> | null>;
+  /** Models this account can use, as reported by the agent. */
+  models?(profile: Profile): Promise<ModelOption[]>;
 }
 
 const IMAGE_MIME = /^image\/(png|jpe?g|gif|webp)$/;
