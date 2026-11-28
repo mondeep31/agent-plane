@@ -178,32 +178,43 @@ export class Store {
     this.setKv(`limits:${profileId}`, JSON.stringify(u));
   }
 
-  /** Case-insensitive search over thread titles and user/assistant messages. */
+  /** Case-insensitive search over thread titles, messages and tool activity (commands, output, diffs). */
   search(query: string, workspaceId?: string, limit = 50): SearchHit[] {
     const q = query.trim();
     if (!q) return [];
-    const like = `%${q.replace(/[%_\\]/g, (c) => '\\' + c)}%`;
+    // Events are stored as JSON, where quotes, backslashes and newlines are escaped; match that form.
+    const asJson = JSON.stringify(q).slice(1, -1);
+    const like = `%${asJson.replace(/[%_\\]/g, (c) => '\\' + c)}%`;
+    const titleLike = `%${q.replace(/[%_\\]/g, (c) => '\\' + c)}%`;
     const ws = workspaceId ? 'AND t.workspace_id = ?' : '';
     const args = workspaceId ? [like, workspaceId] : [like];
+    const lower = q.toLowerCase();
     const hits: SearchHit[] = [];
-    for (const r of this.db.query(`SELECT t.id FROM threads t WHERE t.title LIKE ? ESCAPE '\\' ${ws} ORDER BY t.updated_at DESC LIMIT ${limit}`).all(...args) as any[])
-      hits.push({ threadId: r.id, seq: null, snippet: '' });
+    const titleArgs = workspaceId ? [titleLike, workspaceId] : [titleLike];
+    for (const r of this.db.query(`SELECT t.id FROM threads t WHERE t.title LIKE ? ESCAPE '\\' ${ws} ORDER BY t.updated_at DESC LIMIT ${limit}`).all(...titleArgs) as any[])
+      hits.push({ threadId: r.id, seq: null, snippet: '', kind: 'title' });
+    const seen = new Set(hits.map((h) => h.threadId));
     const rows = this.db.query(`SELECT e.thread_id, e.seq, e.payload_json FROM events e JOIN threads t ON t.id = e.thread_id
       WHERE e.payload_json LIKE ? ESCAPE '\\' ${ws}
-      AND (json_extract(e.payload_json, '$.type') IN ('user', 'text'))
-      ORDER BY e.seq DESC LIMIT ${limit * 4}`).all(...args) as any[];
-    const seen = new Set(hits.map((h) => h.threadId));
-    const lower = q.toLowerCase();
+      AND json_extract(e.payload_json, '$.type') IN ('user', 'text', 'tool_call', 'tool_result')
+      ORDER BY e.seq DESC LIMIT ${limit * 8}`).all(...args) as any[];
+    // Prefer a message match over a tool match for the same thread.
+    const best = new Map<string, SearchHit>();
     for (const r of rows) {
       if (seen.has(r.thread_id)) continue;
-      const text: string = JSON.parse(r.payload_json).text ?? '';
+      const e = JSON.parse(r.payload_json);
+      const fields: string[] = e.type === 'tool_call' ? [e.input ?? '', e.diff ?? '', e.name ?? ''] : e.type === 'tool_result' ? [e.output ?? ''] : [e.text ?? ''];
+      const text = fields.find((f) => f.toLowerCase().includes(lower));
+      if (!text) continue; // matched JSON syntax, not the content
+      const kind: SearchHit['kind'] = e.type === 'user' || e.type === 'text' ? 'message' : 'tool';
+      const prev = best.get(r.thread_id);
+      if (prev && (prev.kind === 'message' || kind === 'tool')) continue;
       const i = text.toLowerCase().indexOf(lower);
-      if (i < 0) continue; // matched JSON syntax, not the text
-      seen.add(r.thread_id);
       const start = Math.max(0, i - 50);
-      hits.push({ threadId: r.thread_id, seq: r.seq, snippet: (start ? '…' : '') + text.slice(start, i + q.length + 80).replace(/\s+/g, ' ') });
-      if (hits.length >= limit) break;
+      const prefix = e.type === 'tool_call' ? `${e.name}: ` : e.type === 'tool_result' ? 'output: ' : '';
+      best.set(r.thread_id, { threadId: r.thread_id, seq: r.seq, kind, snippet: prefix + (start ? '…' : '') + text.slice(start, i + q.length + 80).replace(/\s+/g, ' ') });
     }
+    for (const h of best.values()) { if (hits.length >= limit) break; hits.push(h); }
     return hits;
   }
 
