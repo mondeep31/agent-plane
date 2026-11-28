@@ -1,3 +1,4 @@
+import { Launcher } from './launcher';
 import { useStore } from './store';
 import { Dashboard } from './screens/Dashboard';
 import { Profiles } from './screens/Profiles';
@@ -41,6 +42,7 @@ export default function App() {
         )}
         {main}
       </main>
+      <Launcher />
       {toast && (
         <div className="pointer-events-none fixed inset-x-0 bottom-0 z-50 flex justify-center px-4" style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 96px)' }}>
           <div role="status" className="max-w-md rounded-lg border border-border bg-popover px-3 py-2 text-[13px] shadow-lg shadow-black/10">{toast}</div>
