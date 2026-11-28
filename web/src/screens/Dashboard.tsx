@@ -1,36 +1,49 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowUp, Check, ChevronRight, GitBranch, MoreHorizontal, Pencil, RotateCcw, Trash2 } from 'lucide-react';
+import { ArrowUp, Check, GitBranch, MoreHorizontal, Pencil, RotateCcw, Trash2 } from 'lucide-react';
 import type { Thread } from '@agent-plane/shared';
 import { AttachButton, AttachmentChips, useAttachments } from '../attach';
-import { AgentPicker, modeFor, type AgentChoice } from '../models';
+import { AgentPicker, modeFor, useModels, type AgentChoice } from '../models';
+import { ProviderLogo } from '../logos';
 import { act, useStore } from '../store';
-import { Button, Header, Menu, MenuItem, ProfileTag, StatusLabel, timeAgo, useProfile } from '../ui';
+import { Button, Header, Menu, MenuItem, StatusGlyph, Tabs, timeAgo, useProfile } from '../ui';
 import { ContextMeter } from '../usage';
 import { rpc } from '../ws';
 import { sortThreads, WorkspaceForm } from './Workspaces';
 
+type Filter = 'all' | 'needs' | 'running' | 'settled';
+
 export function Dashboard({ id }: { id: string }) {
   const { workspaces, threads, go } = useStore();
   const ws = workspaces.find((w) => w.id === id);
-  const [showSettled, setShowSettled] = useState(false);
+  const [filter, setFilter] = useState<Filter>('all');
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  const { active, settled } = useMemo(() => {
+  const groups = useMemo(() => {
     const all = Object.values(threads).filter((t) => t.workspaceId === id);
+    const open = all.filter((t) => !t.settledAt).sort(sortThreads);
     return {
-      active: all.filter((t) => !t.settledAt).sort(sortThreads),
+      all: open,
+      needs: open.filter((t) => t.status === 'awaiting_approval' || t.status === 'error'),
+      running: open.filter((t) => t.status === 'running'),
       settled: all.filter((t) => t.settledAt).sort((a, b) => b.settledAt! - a.settledAt!),
     };
   }, [threads, id]);
 
   if (!ws) return <div className="p-6 text-[13px] text-muted-foreground">Workspace not found.</div>;
+  const rows = groups[filter];
+  const empty: Record<Filter, string> = {
+    all: 'No open threads. Describe a task below to start one.',
+    needs: 'Nothing is waiting for you.',
+    running: 'No agent is working right now.',
+    settled: 'Settled threads show up here.',
+  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <Header
         title={ws.name}
-        subtitle={<span className="font-mono">{ws.cwd}</span>}
+        subtitle={<span className="font-mono text-faint">{ws.cwd}</span>}
         back={() => go({ name: 'home' })}
         right={
           <Menu trigger={(t) => <Button variant="ghost-muted" size="icon" aria-label="Workspace menu" onClick={t}><MoreHorizontal /></Button>}>
@@ -42,9 +55,16 @@ export function Dashboard({ id }: { id: string }) {
             )}
           </Menu>
         }
-      />
+      >
+        <Tabs value={filter} onChange={setFilter} items={[
+          { id: 'all', label: 'Open', count: groups.all.length },
+          { id: 'needs', label: 'Needs you', count: groups.needs.length, tone: 'warning' },
+          { id: 'running', label: 'Working', count: groups.running.length },
+          { id: 'settled', label: 'Settled', count: groups.settled.length },
+        ]} />
+      </Header>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="gutter lane flex flex-col gap-4 py-3">
+        <div className="gutter lane-wide flex flex-col gap-4 py-4">
           {editing && <WorkspaceForm initial={ws} onDone={() => setEditing(false)} />}
           {confirmDelete && (
             <div className="flex flex-wrap items-center gap-2 rounded-lg border border-error/30 bg-error-surface px-3 py-2 text-[13px]">
@@ -54,23 +74,11 @@ export function Dashboard({ id }: { id: string }) {
             </div>
           )}
 
-          <Section label="Active" count={active.length}>
-            {active.length === 0
-              ? <div className="px-4 py-8 text-center text-[13px] text-muted-foreground">No active threads. Start one below.</div>
-              : active.map((t, i) => <ThreadRow key={t.id} t={t} first={i === 0} />)}
-          </Section>
-
-          {settled.length > 0 && (
-            <div className="flex flex-col gap-2">
-              <button onClick={() => setShowSettled((v) => !v)} className="flex items-center gap-1 self-start text-xs text-muted-foreground hover:text-foreground">
-                <ChevronRight className={`size-3.5 transition-transform ${showSettled ? 'rotate-90' : ''}`} />
-                Settled <span className="tabular-nums">{settled.length}</span>
-              </button>
-              {showSettled && (
-                <div className="overflow-hidden rounded-xl border border-border bg-card opacity-80">
-                  {settled.map((t, i) => <ThreadRow key={t.id} t={t} first={i === 0} />)}
-                </div>
-              )}
+          {rows.length === 0 ? (
+            <p className="py-16 text-center text-[13px] text-muted-foreground">{empty[filter]}</p>
+          ) : (
+            <div className="overflow-hidden rounded-xl border border-border bg-card">
+              {rows.map((t, i) => <ThreadRow key={t.id} t={t} first={i === 0} />)}
             </div>
           )}
         </div>
@@ -80,39 +88,45 @@ export function Dashboard({ id }: { id: string }) {
   );
 }
 
-function Section({ label, count, children }: { label: string; count: number; children: React.ReactNode }) {
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center gap-1.5 px-1 text-xs text-muted-foreground">{label} <span className="tabular-nums">{count}</span></div>
-      <div className="overflow-hidden rounded-xl border border-border bg-card">{children}</div>
-    </div>
-  );
-}
-
 function ThreadRow({ t, first }: { t: Thread; first: boolean }) {
   const go = useStore((s) => s.go);
   const profile = useProfile(t.profileId);
   const parent = useStore((s) => (t.parentThreadId ? s.threads[t.parentThreadId] : undefined));
+  const models = useModels(t.model ? t.profileId : undefined);
   const needs = t.status === 'awaiting_approval';
+  const model = t.model ? (models.list?.find((m) => m.id === t.model)?.name ?? t.model) : null;
+  const open = () => go({ name: 'thread', id: t.id });
   return (
-    <div className={`group relative flex items-stretch ${first ? '' : 'border-t border-border'} ${needs ? 'bg-warning-surface' : ''}`}>
-      <button onClick={() => go({ name: 'thread', id: t.id })} className="flex min-w-0 flex-1 flex-col gap-1 px-4 py-3 text-left hover:bg-accent">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{t.title}</span>
-          <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">{timeAgo(t.updatedAt)}</span>
-        </div>
-        {t.lastLine && <div className="line-clamp-1 text-xs text-muted-foreground">{t.lastLine}</div>}
-        <div className="flex min-w-0 items-center gap-3 pt-0.5">
-          <StatusLabel t={t} />
-          <ProfileTag profile={profile} />
-          {t.usage?.max ? <ContextMeter usage={t.usage} compact /> : null}
-          {parent && <span className="inline-flex min-w-0 items-center gap-1 text-2xs text-muted-foreground"><GitBranch className="size-3 shrink-0" /><span className="truncate">{parent.title}</span></span>}
-        </div>
+    <div className={`group relative flex items-center gap-3 px-4 py-3 transition-colors hover:bg-accent ${first ? '' : 'border-t border-border'}`}>
+      <StatusGlyph status={t.status} settled={!!t.settledAt} />
+      <button onClick={open} className="flex min-w-0 flex-1 flex-col gap-0.5 text-left after:absolute after:inset-0">
+        <span className={`truncate text-[13px] font-medium ${t.settledAt ? 'text-muted-foreground' : ''}`}>{t.title}</span>
+        <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+          {needs ? <span className="shrink-0 text-warning">Waiting for approval</span>
+            : t.status === 'error' ? <span className="shrink-0 text-error">Failed</span>
+            : null}
+          {(needs || t.status === 'error') && t.lastLine && <span className="text-faint">·</span>}
+          <span className="truncate">{t.lastLine}</span>
+        </span>
       </button>
-      <div className="flex items-center pr-2">
-        <Button variant="ghost-muted" size="sm" aria-label={t.settledAt ? 'Unsettle' : 'Settle'} title={t.settledAt ? 'Unsettle' : 'Settle'}
+
+      {/* Meta column: who is doing it, on what, how full, when. */}
+      <div className="hidden shrink-0 items-center gap-4 text-2xs text-muted-foreground sm:flex">
+        {parent && <span className="inline-flex max-w-32 items-center gap-1 text-faint" title={`Branched from ${parent.title}`}><GitBranch className="size-3 shrink-0" /><span className="truncate">{parent.title}</span></span>}
+        <span className="inline-flex w-36 min-w-0 items-center gap-1.5">
+          {profile && <ProviderLogo provider={profile.provider} className="size-3" />}
+          <span className="truncate">{model ?? profile?.name}</span>
+        </span>
+        <span className="w-10 text-right">{t.usage?.max ? <ContextMeter usage={t.usage} compact /> : <span className="text-faint">—</span>}</span>
+      </div>
+      <span className="w-8 shrink-0 text-right font-mono text-[10px] text-faint tabular-nums transition-opacity group-hover:opacity-0">{timeAgo(t.updatedAt)}</span>
+
+      {/* Row actions sit over the time column on hover; always visible on touch. */}
+      <div className="reveal absolute right-3 z-10 flex items-center gap-0.5">
+        {needs && <Button variant="primary" size="sm" onClick={open}>Review</Button>}
+        <Button variant="ghost-muted" size="sm" className="!size-7 !px-0 bg-popover/80" aria-label={t.settledAt ? 'Unsettle' : 'Settle'} title={t.settledAt ? 'Move back to open' : 'Settle'}
           onClick={() => act(rpc('thread.settle', { threadId: t.id, settled: !t.settledAt }))}>
-          {t.settledAt ? <><RotateCcw className="!size-3.5" /><span className="hidden sm:inline">Unsettle</span></> : <><Check className="!size-3.5" /><span className="hidden sm:inline">Settle</span></>}
+          {t.settledAt ? <RotateCcw className="!size-3.5" /> : <Check className="!size-3.5" />}
         </Button>
       </div>
     </div>
@@ -147,7 +161,7 @@ function NewTask({ workspaceId, defaultProfileId }: { workspaceId: string; defau
 
   return (
     <div className="safe-bottom gutter pt-1">
-      <div className="lane rounded-2xl border border-input bg-card shadow-xs/5 focus-within:border-foreground/25" onDrop={att.onDrop} onDragOver={(e) => e.preventDefault()}>
+      <div className="lane rounded-2xl border border-input bg-card transition-colors focus-within:border-foreground/25" onDrop={att.onDrop} onDragOver={(e) => e.preventDefault()}>
         {(att.items.length > 0 || att.busy) && <div className="px-3 pt-3"><AttachmentChips items={att.items} busy={att.busy} onRemove={att.remove} /></div>}
         <textarea id="new-task" rows={2} placeholder="Start a new task…" value={text}
           onChange={(e) => setText(e.target.value)} onPaste={att.onPaste}
