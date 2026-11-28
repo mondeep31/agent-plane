@@ -2,7 +2,7 @@
 // Agent tabs on top, searchable models on the left, effort for the highlighted model on the right,
 // permission mode in the footer.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, Eye, Loader2, RefreshCw, Search, ShieldOff } from 'lucide-react';
+import { Check, ChevronDown, Eye, Loader2, RefreshCw, Search, ShieldCheck, ShieldOff } from 'lucide-react';
 import type { ModelOption, PermissionMode, Profile } from '@agent-plane/shared';
 import { ProviderLogo } from './logos';
 import { useStore } from './store';
@@ -112,30 +112,26 @@ export function AgentPicker({ value, onChange, side = 'top', crossProfileNote }:
   const pickModel = (m: ModelOption) => choose(idFor(m), value.effort && m.efforts.includes(value.effort) ? value.effort : null);
   const custom = q.trim();
   const canUseCustom = !!custom && !(list ?? []).some((m) => m.id === custom);
-  const modes = (current && caps[current.provider]?.modes) || [];
-  const note = current && caps[current.provider]?.note;
 
-  const chipModel = modelName(currentModels.list, value.model);
-  const ModeIcon = value.mode === 'full_access' ? ShieldOff : value.mode === 'read_only' ? Eye : null;
+  // Until the agent reports its models, show the pinned id or the account name rather than "Default".
+  const chipModel = currentModels.list ? modelName(currentModels.list, value.model) : (value.model ?? current?.name ?? '…');
+  const sameProviderCount = profiles.filter((p) => p.provider === current?.provider).length;
 
   if (!profiles.length) return null;
   return (
     <div ref={ref} className="relative min-w-0">
       <button type="button" onClick={() => setOpen((v) => !v)} aria-haspopup="dialog" aria-expanded={open}
         title={`${current?.name ?? ''} · ${chipModel}${value.effort ? ` · ${effortLabel(value.effort)}` : ''} · ${MODE_LABEL[value.mode]}`}
-        className={`flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-xs hover:bg-accent ${open ? 'bg-accent text-foreground' : 'text-muted-foreground hover:text-foreground'}`}>
-        {current && <ProviderLogo provider={current.provider} className="size-3.5" />}
-        <span className="hidden max-w-28 truncate sm:inline">{current?.name}</span>
-        <span className="hidden text-muted-foreground/50 sm:inline">·</span>
-        <span className="truncate text-foreground/90">{chipModel}</span>
-        {value.effort && <span className="shrink-0">{effortLabel(value.effort)}</span>}
-        {ModeIcon && <ModeIcon className="size-3 shrink-0" aria-label={MODE_LABEL[value.mode]} />}
-        <ChevronDown className="size-3 shrink-0" />
+        className={`flex h-8 min-w-0 items-center gap-2 rounded-lg px-2.5 text-[13px] transition-colors ${open ? 'bg-accent text-foreground' : 'text-foreground/90 hover:bg-accent'}`}>
+        {current && <ProviderLogo provider={current.provider} className="size-4" />}
+        <span className="truncate">{chipModel}</span>
+        {value.effort && <span className="shrink-0 text-muted-foreground">{effortLabel(value.effort)}</span>}
+        {sameProviderCount > 1 && <span className="hidden size-1.5 shrink-0 rounded-full sm:inline-block" style={{ background: current?.color }} title={current?.name} />}
       </button>
 
       {open && (
         <div role="dialog" aria-label="Choose agent and model"
-          className={`absolute left-0 z-40 flex max-h-[min(480px,72vh)] w-[min(640px,calc(100vw-24px))] flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-float pop-in ${side === 'top' ? 'bottom-full mb-2' : 'top-full mt-2'} max-sm:fixed max-sm:inset-x-3 max-sm:top-auto max-sm:bottom-24 max-sm:mb-0 max-sm:w-auto`}>
+          className={`absolute right-0 z-40 flex max-h-[min(480px,72vh)] w-[min(640px,calc(100vw-24px))] flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-float pop-in ${side === 'top' ? 'bottom-full mb-2' : 'top-full mt-2'} max-sm:fixed max-sm:inset-x-3 max-sm:top-auto max-sm:bottom-24 max-sm:mb-0 max-sm:w-auto`}>
           <div className="flex min-h-0 flex-1">
             {/* Agent accounts: one logo per profile, like T3's provider rail */}
             <div className="flex w-12 shrink-0 flex-col items-center gap-1 overflow-y-auto border-r border-border py-1.5" role="tablist" aria-label="Agent account" aria-orientation="vertical">
@@ -218,21 +214,6 @@ export function AgentPicker({ value, onChange, side = 'top', crossProfileNote }:
             </div>
           </div>
 
-          {/* Permissions for the current agent */}
-          {modes.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2 border-t border-border px-2 py-1.5">
-              <span className="px-1 text-2xs text-muted-foreground">Permissions</span>
-              <div className="flex flex-wrap gap-0.5 rounded-lg bg-muted p-0.5">
-                {modes.map((m) => (
-                  <button key={m} type="button" onClick={() => onChange({ ...value, mode: m })}
-                    className={`h-6 rounded-md px-2 text-2xs ${value.mode === m ? 'bg-popover text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'}`}>
-                    {MODE_LABEL[m]}
-                  </button>
-                ))}
-              </div>
-              {note && <span className="min-w-0 flex-1 basis-full px-1 text-2xs text-muted-foreground sm:basis-auto">{note}</span>}
-            </div>
-          )}
         </div>
       )}
     </div>
@@ -247,3 +228,57 @@ function EffortRow({ label, hint, selected, onClick }: { label: string; hint?: s
     </button>
   );
 }
+
+const MODE_ICON = { supervised: ShieldCheck, accept_edits: ShieldCheck, full_access: ShieldOff, read_only: Eye } as const;
+
+/** Small permission control that sits under the composer, like T3's "Full access". */
+export function ModeSwitch({ value, onChange }: { value: AgentChoice; onChange: (v: AgentChoice) => void }) {
+  const { profiles, caps } = useStore();
+  const current = profiles.find((p) => p.id === value.profileId);
+  const modes = (current && caps[current.provider]?.modes) || [];
+  const note = current && caps[current.provider]?.note;
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener('pointerdown', onDown);
+    return () => document.removeEventListener('pointerdown', onDown);
+  }, [open]);
+  if (!modes.length) return null;
+  const Icon = MODE_ICON[value.mode] ?? ShieldCheck;
+  return (
+    <div ref={ref} className="relative">
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-haspopup="menu" aria-expanded={open} title={note ?? undefined}
+        className="flex h-6 items-center gap-1.5 rounded-md px-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground">
+        <Icon className="size-3.5" />{MODE_LABEL[value.mode]}<ChevronDown className="size-3" />
+      </button>
+      {open && (
+        <div role="menu" className="pop-in absolute right-0 bottom-full z-40 mb-1 w-64 rounded-xl border border-border bg-popover p-1 shadow-float">
+          {modes.map((m) => {
+            const I = MODE_ICON[m] ?? ShieldCheck;
+            return (
+              <button key={m} role="menuitemradio" aria-checked={value.mode === m} onClick={() => { onChange({ ...value, mode: m }); setOpen(false); }}
+                className="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-accent">
+                <I className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[13px]">{MODE_LABEL[m]}</span>
+                  <span className="block text-2xs text-muted-foreground">{MODE_HINT[m]}</span>
+                </span>
+                {value.mode === m && <Check className="mt-0.5 size-3.5 shrink-0" />}
+              </button>
+            );
+          })}
+          {note && <div className="border-t border-border px-2 pt-1.5 pb-1 text-2xs text-muted-foreground">{note}</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const MODE_HINT: Record<string, string> = {
+  supervised: 'Asks before running commands or editing files',
+  accept_edits: 'Edits files freely, asks before commands',
+  full_access: 'Runs everything without asking',
+  read_only: 'Reads and plans, changes nothing',
+};

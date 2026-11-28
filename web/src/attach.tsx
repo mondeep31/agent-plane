@@ -43,7 +43,7 @@ export function AttachButton({ onFiles }: { onFiles: (f: File[]) => void }) {
   return (
     <>
       <input ref={ref} id="attach-input" type="file" multiple hidden onChange={(e) => { onFiles(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
-      <Button variant="ghost-muted" size="icon" className="!size-7" aria-label="Attach files" title="Attach files or images" onClick={() => ref.current?.click()}>
+      <Button variant="ghost-muted" size="icon" className="!size-8 rounded-full" aria-label="Attach files" title="Attach files or images" onClick={() => ref.current?.click()}>
         <Paperclip className="!size-4" />
       </Button>
     </>
