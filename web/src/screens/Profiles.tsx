@@ -10,7 +10,7 @@ import { rpc } from '../ws';
 const ENV_HINT: Record<ProviderKind, string> = {
   claude: 'CLAUDE_CONFIG_DIR=~/.claude-work for a separate login. For an API key or custom endpoint, add ENV_FILE=~/.claude-work/env (a file with ANTHROPIC_API_KEY / ANTHROPIC_BASE_URL) so the key stays out of agent-plane.',
   codex: 'CODEX_HOME=~/.codex-work  (leave empty for ~/.codex)',
-  cursor: 'CURSOR_API_KEY=…  (optional; otherwise uses `cursor-agent login`)',
+  cursor: 'CURSOR_API_KEY=… lists every model on your Cursor plan (create one at cursor.com/dashboard → Integrations). Without it, agent-plane shows a short default list and uses your `cursor-agent login`.',
   acp: 'Any env vars the agent needs, one per line',
 };
 
