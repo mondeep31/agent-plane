@@ -5,6 +5,7 @@ import type { Attachment, Method, RpcMethods } from '@agent-plane/shared';
 import { UPLOAD_DIR } from './uploads';
 import type { Store } from './db';
 import { detectProfiles } from './detect';
+import { createProject, defaultProjectsDir } from './projects';
 import { adapters, type Hub } from './hub';
 
 /** Attachments must point at files this server wrote; clients can't name arbitrary paths. */
@@ -64,6 +65,14 @@ export function makeHandlers(store: Store, hub: Hub): Handlers {
     },
     'thread.unsubscribe': ({ threadId }, ctx) => { ctx.subscriptions.delete(threadId); return {}; },
 
+    'fs.home': () => ({ home: homedir(), projectsDir: defaultProjectsDir(store.listWorkspaces().map((w) => w.cwd)) }),
+    'workspace.createFrom': async (p, ctx) => {
+      const parent = p.parent || defaultProjectsDir(store.listWorkspaces().map((w) => w.cwd));
+      const { name, dir } = await createProject(p.source, { name: p.name, url: p.url, repo: p.repo, parent });
+      const w = store.upsertWorkspace({ name, cwd: dir, defaultProfileId: p.defaultProfileId ?? store.listProfiles()[0]?.id ?? null });
+      ctx.broadcastState();
+      return w;
+    },
     'fs.list': ({ path }) => {
       const abs = resolve(path?.replace(/^~/, homedir()) || homedir());
       let dirs: string[] = [];
