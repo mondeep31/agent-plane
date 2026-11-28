@@ -33,5 +33,5 @@ const md = new Marked({
 
 export const Markdown = memo(function Markdown({ text }: { text: string }) {
   const html = useMemo(() => md.parse(text, { async: false }) as string, [text]);
-  return <div className="md" dangerouslySetInnerHTML={{ __html: html }} />;
+  return <div className="md min-w-0 max-w-full" dangerouslySetInnerHTML={{ __html: html }} />;
 });

@@ -150,9 +150,13 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, [contentedita
 .md .code-block { position: relative; border: 1px solid var(--border); background: var(--card); border-radius: 8px; overflow: hidden; }
 .md .code-lang { font-family: var(--font-mono); font-size: 10px; color: var(--muted-foreground); padding: 5px 12px 0; }
 .md pre { margin: 0; padding: 8px 12px 10px; overflow-x: auto; font-family: var(--font-mono); font-size: 12px; line-height: 1.55; }
-.md .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; }
-.md table { border-collapse: collapse; width: 100%; font-size: 13px; }
-.md th, .md td { padding: 6px 10px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+.md .table-wrap { overflow-x: auto; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; max-width: 100%; border: 1px solid var(--border); border-radius: 8px; }
+/* Columns keep their natural width; a wide table scrolls sideways inside its box instead of
+   squeezing words into one-letter columns on a phone. */
+.md table { border-collapse: collapse; min-width: 100%; width: max-content; font-size: 13px; }
+.md th, .md td { padding: 6px 10px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; max-width: 22rem; }
+.md th, .md td code { white-space: nowrap; }
+.md td { min-width: 4rem; }
 .md th { font-weight: 500; color: var(--muted-foreground); background: var(--muted); }
 .md tr:last-child td { border-bottom: 0; }
 .md input[type=checkbox] { margin-right: .4em; }
