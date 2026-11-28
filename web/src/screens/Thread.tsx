@@ -35,7 +35,13 @@ function fold(events: StoredEvent[]): Item[] {
       case 'user': items.push({ kind: 'user', seq, text: e.text, attachments: e.attachments }); break;
       case 'text_delta':
       case 'text': {
-        const cur = byText.get(e.id);
+        let cur = byText.get(e.id);
+        // Older Claude turns stored the final text under a different block index than its stream;
+        // treat an identical final text in the same message as the same item.
+        if (!cur && e.type === 'text') {
+          const msg = e.id.slice(0, e.id.lastIndexOf(':'));
+          for (const [k, it] of byText) if (k.startsWith(`${msg}:`) && it.text === e.text) { cur = it; break; }
+        }
         if (cur) { cur.text = e.type === 'text' ? e.text : cur.text + e.text; cur.seq = seq; }
         else { const it = { kind: 'assistant' as const, seq, id: e.id, text: e.text }; byText.set(e.id, it); items.push(it); }
         break;
@@ -106,15 +112,9 @@ export function ThreadView({ id }: { id: string }) {
       if (v.mode !== t.permissionMode) await act(rpc('thread.setMode', { threadId: id, mode: v.mode }));
       return;
     }
-    // Another account can't continue this session, so carry the conversation into a branch there.
+    // Another account can't resume this session; keep the thread and hand the conversation over.
     if (busy) { useStore.getState().notify('Wait for the agent to finish, then switch accounts.'); return; }
-    const last = events[events.length - 1]?.seq;
-    if (!last) return;
-    const f = await act(rpc('thread.fork', { threadId: id, atSeq: last, profileId: v.profileId }));
-    if (!f) return;
-    if (v.model || v.effort) await act(rpc('thread.setModel', { threadId: f.id, model: v.model, effort: v.effort }));
-    if (v.mode !== f.permissionMode) await act(rpc('thread.setMode', { threadId: f.id, mode: v.mode }));
-    go({ name: 'thread', id: f.id });
+    await act(rpc('thread.switchProfile', { threadId: id, profileId: v.profileId, model: v.model, effort: v.effort, mode: v.mode }));
   };
   const busy = t.status === 'running' || t.status === 'awaiting_approval';
 

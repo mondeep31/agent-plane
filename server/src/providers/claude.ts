@@ -145,7 +145,14 @@ export const claudeAdapter: ProviderAdapter = {
     // Stream deltas and final assistant blocks share id `${message.id}:${blockIndex}` so the
     // final block replaces its deltas. lastUuid is the native anchor for forking at turn end.
     let streamMsgId = '';
+    // Streamed text per block id. The SDK's final assistant message can number blocks differently
+    // from the stream (e.g. thinking at index 0 is omitted), so final text is matched by content.
+    const streamed = new Map<string, string>();
     let lastUuid: string | undefined;
+    function streamedIdFor(msgId: string, text: string) {
+      for (const [id, t] of streamed) if (id.startsWith(`${msgId}:`) && t === text) { streamed.delete(id); return id; }
+      return null;
+    }
     function handle(m: SDKMessage) {
       if ('session_id' in m && m.session_id) o.cb.setSessionId(m.session_id);
       switch (m.type) {
@@ -153,8 +160,11 @@ export const claudeAdapter: ProviderAdapter = {
           const ev: any = m.event;
           if (m.parent_tool_use_id) return; // subagent chatter
           if (ev.type === 'message_start') streamMsgId = ev.message?.id ?? '';
-          else if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta')
-            o.cb.emit({ type: 'text_delta', id: `${streamMsgId}:${ev.index}`, text: ev.delta.text });
+          else if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta') {
+            const id = `${streamMsgId}:${ev.index}`;
+            streamed.set(id, (streamed.get(id) ?? '') + ev.delta.text);
+            o.cb.emit({ type: 'text_delta', id, text: ev.delta.text });
+          }
           return;
         }
         case 'assistant': {
@@ -163,7 +173,7 @@ export const claudeAdapter: ProviderAdapter = {
           const blocks = m.message.content as any[];
           for (let i = 0; i < blocks.length; i++) {
             const block = blocks[i];
-            if (block.type === 'text') o.cb.emit({ type: 'text', id: `${m.message.id}:${i}`, text: block.text });
+            if (block.type === 'text') o.cb.emit({ type: 'text', id: streamedIdFor(m.message.id, block.text) ?? `${m.message.id}:${i}`, text: block.text });
             else if (block.type === 'thinking' && block.thinking) o.cb.emit({ type: 'reasoning', id: `${m.message.id}:${i}`, text: block.thinking });
             else if (block.type === 'tool_use')
               o.cb.emit({ type: 'tool_call', id: block.id, name: block.name, input: toolInputSummary(block.name, block.input), diff: claudeToolDiff(block.name, block.input) });
