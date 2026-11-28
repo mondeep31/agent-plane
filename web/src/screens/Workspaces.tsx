@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ChevronRight, CornerLeftUp, Folder, FolderPlus, LayoutGrid, Plus, Search as SearchIcon, Settings2, SquareDashed, SquarePen, UserRound } from 'lucide-react';
+import { Check, ChevronRight, CornerLeftUp, Folder, FolderPlus, GitBranch, LayoutGrid, Plus, Search as SearchIcon, Settings2, SquareDashed, SquarePen, UserRound } from 'lucide-react';
 import { SCRATCH_WORKSPACE_ID, type Thread, type Workspace } from '@agent-plane/shared';
 import { act, useStore } from '../store';
 import { Button, Field, Header, inputCls, Kbd, StatusGlyph, timeAgo, Page } from '../ui';
@@ -21,65 +21,77 @@ function useActiveByWorkspace() {
   }, [threads]);
 }
 
-/** Desktop sidebar, after T3 Code: search + actions, then a flat list of recent threads. */
+const DAY = 86400_000;
+function dayGroup(ts: number): 'Today' | 'Yesterday' | 'This week' | 'Earlier' {
+  const start = new Date(); start.setHours(0, 0, 0, 0);
+  const t0 = start.getTime();
+  if (ts >= t0) return 'Today';
+  if (ts >= t0 - DAY) return 'Yesterday';
+  if (ts >= t0 - 6 * DAY) return 'This week';
+  return 'Earlier';
+}
+
+/** Desktop sidebar, after T3 Code: search, then open threads grouped by what needs you and by day. */
 export function Sidebar() {
   const { workspaces, route, go } = useStore();
   const threads = useStore((s) => s.threads);
-  const profiles = useStore((s) => s.profiles);
   const activeThread = route.name === 'thread' ? route.id : null;
   const wsById = useMemo(() => Object.fromEntries(workspaces.map((w) => [w.id, w])), [workspaces]);
-  const provider = useMemo(() => Object.fromEntries(profiles.map((p) => [p.id, p.provider])), [profiles]);
-  const { open, settledCount } = useMemo(() => {
+  const { groups, settledCount } = useMemo(() => {
     const all = Object.values(threads);
-    return { open: all.filter((t) => !t.settledAt).sort(sortThreads), settledCount: all.filter((t) => t.settledAt).length };
+    const open = all.filter((t) => !t.settledAt);
+    const needs = open.filter((t) => t.status === 'awaiting_approval' || t.status === 'error').sort(sortThreads);
+    const rest = open.filter((t) => !needs.includes(t)).sort((a, b) => b.updatedAt - a.updatedAt);
+    const out: { label: string; tone?: 'warning'; items: Thread[] }[] = [];
+    if (needs.length) out.push({ label: 'Needs you', tone: 'warning', items: needs });
+    for (const t of rest) {
+      const label = dayGroup(t.updatedAt);
+      const g = out.find((x) => x.label === label) ?? (out.push({ label, items: [] }), out[out.length - 1]);
+      g.items.push(t);
+    }
+    return { groups: out, settledCount: all.filter((t) => t.settledAt).length };
   }, [threads]);
   const firstWs = route.name === 'workspace' ? route.id : activeThread ? threads[activeThread]?.workspaceId : workspaces.find((w) => w.id !== SCRATCH_WORKSPACE_ID)?.id;
 
   return (
     <nav className="safe-top flex h-full flex-col">
-      <div className="flex h-11 items-center gap-2 px-3">
-        <img src="/icon.svg" alt="" className="size-[18px] rounded-[4px]" />
-        <button onClick={() => go({ name: 'home' })} className="text-[13px] font-semibold tracking-[-0.01em]">agent-plane</button>
-      </div>
-
-      <div className="flex items-center gap-0.5 px-1.5 pb-2">
-        <button onClick={() => go({ name: 'search' })}
-          className={`flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-[13px] transition-colors ${route.name === 'search' ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground'}`}>
-          <SearchIcon className="size-4" /> Search
+      {/* Same height and type as the breadcrumb bar on the right so both top edges line up. */}
+      <div className="flex h-11 shrink-0 items-center gap-2 px-3.5">
+        <button onClick={() => go({ name: 'home' })} className="flex items-center gap-2 text-[13px] font-medium text-foreground">
+          <img src="/icon.svg" alt="" className="size-5 rounded-[5px]" />
+          agent-plane
         </button>
-        <IconBtn label="Open or add a workspace (⌘K)" onClick={showLauncher}><FolderPlus className="size-4" /></IconBtn>
-        <IconBtn label="New thread" active={route.name === 'home'} onClick={() => go({ name: 'home' })}><SquarePen className="size-4" /></IconBtn>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-1.5 pb-2">
-        {open.length === 0 && (
-          <div className="px-2 py-2 text-xs leading-relaxed text-faint">
-            No open threads.
+      <div className="flex items-center gap-1 px-2 pb-3">
+        <button onClick={() => go({ name: 'search' })} aria-label="Search"
+          className={`flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg border px-2.5 text-[13px] transition-colors ${route.name === 'search' ? 'border-input bg-accent text-foreground' : 'border-border bg-muted text-muted-foreground hover:border-input hover:text-foreground'}`}>
+          <SearchIcon className="size-3.5 shrink-0" />
+          <span className="flex-1 text-left">Search</span>
+        </button>
+        <IconBtn label="Open or add a project (⌘K)" onClick={showLauncher}><FolderPlus className="size-4" /></IconBtn>
+        <IconBtn label="New thread" onClick={() => go({ name: 'home' })}><SquarePen className="size-4" /></IconBtn>
+      </div>
+
+      <div className="flex-1 overflow-y-auto px-2 pb-2">
+        {groups.length === 0 && (
+          <div className="px-2 py-6 text-center text-xs leading-relaxed text-faint">
+            No open threads.<br />
+            <button onClick={() => go({ name: 'home' })} className="mt-1 text-muted-foreground hover:text-foreground">Start one</button>
           </div>
         )}
-        {open.map((t) => {
-          const w = wsById[t.workspaceId];
-          const on = activeThread === t.id;
-          return (
-            <button key={t.id} onClick={() => go({ name: 'thread', id: t.id })}
-              className={`flex w-full flex-col gap-1 rounded-lg px-2 py-2 text-left transition-colors ${on ? 'bg-accent' : 'hover:bg-accent'}`}>
-              <span className="flex w-full min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-                {w && w.id !== SCRATCH_WORKSPACE_ID ? <Monogram name={w.name} small /> : <SquareDashed className="size-4 text-faint" />}
-                <span className="min-w-0 flex-1 truncate">{w && w.id !== SCRATCH_WORKSPACE_ID ? w.name : 'No project'}</span>
-                <span className="shrink-0 text-faint tabular-nums">{timeAgo(t.updatedAt)}</span>
-              </span>
-              <span className="flex w-full min-w-0 items-center gap-2">
-                <span className={`min-w-0 flex-1 truncate text-[13px] ${on ? 'text-foreground' : 'text-foreground/90'}`}>{t.title}</span>
-                {t.status === 'idle'
-                  ? (provider[t.profileId] && <ProviderLogo provider={provider[t.profileId]} className="size-3.5 opacity-80" />)
-                  : <StatusGlyph status={t.status} />}
-              </span>
-            </button>
-          );
-        })}
+        {groups.map((g) => (
+          <section key={g.label} className="pb-2">
+            <h3 className={`flex items-center gap-1.5 px-2 pt-2 pb-1 text-2xs font-medium ${g.tone === 'warning' ? 'text-warning' : 'text-faint'}`}>
+              {g.label}
+              {g.tone === 'warning' && <span className="tabular-nums">{g.items.length}</span>}
+            </h3>
+            {g.items.map((t) => <SidebarThread key={t.id} t={t} ws={wsById[t.workspaceId]} active={activeThread === t.id} />)}
+          </section>
+        ))}
       </div>
 
-      <div className="safe-bottom flex flex-col gap-1 px-1.5 pt-1">
+      <div className="safe-bottom flex flex-col gap-0.5 border-t border-border px-2 pt-2">
         <SidebarLimits />
         {settledCount > 0 && (
           <button onClick={() => firstWs && go({ name: 'workspace', id: firstWs })}
@@ -90,17 +102,52 @@ export function Sidebar() {
         <div className="flex items-center gap-0.5 pb-1">
           <IconBtn label="Settings" active={route.name === 'settings'} onClick={() => go({ name: 'settings' })}><Settings2 className="size-4" /></IconBtn>
           <IconBtn label="Profiles" active={route.name === 'profiles'} onClick={() => go({ name: 'profiles' })}><UserRound className="size-4" /></IconBtn>
-          <IconBtn label="Workspaces" active={route.name === 'workspaces'} onClick={() => go({ name: 'workspaces' })}><LayoutGrid className="size-4" /></IconBtn>
+          <IconBtn label="Projects" active={route.name === 'workspaces'} onClick={() => go({ name: 'workspaces' })}><LayoutGrid className="size-4" /></IconBtn>
         </div>
       </div>
     </nav>
   );
 }
 
+/** One thread: title on top; project, branch marker and time underneath; agent logo or status on the right. */
+function SidebarThread({ t, ws, active }: { t: Thread; ws?: Workspace; active: boolean }) {
+  const go = useStore((s) => s.go);
+  const provider = useStore((s) => s.profiles.find((p) => p.id === t.profileId)?.provider);
+  const scratch = !ws || ws.id === SCRATCH_WORKSPACE_ID;
+  const idle = t.status === 'idle';
+  return (
+    <div className={`group relative rounded-lg transition-colors ${active ? 'bg-accent' : 'hover:bg-accent'}`}>
+      <button onClick={() => go({ name: 'thread', id: t.id })} className="flex w-full min-w-0 items-start gap-2.5 px-2 py-1.5 text-left">
+        <span className="mt-[3px] flex size-3.5 shrink-0 items-center justify-center">
+          {idle ? (provider ? <ProviderLogo provider={provider} className="size-3.5 opacity-70" /> : <StatusGlyph status="idle" />) : <StatusGlyph status={t.status} />}
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className={`truncate text-[13px] leading-5 ${active ? 'text-foreground' : 'text-foreground/85'}`}>{t.title}</span>
+          <span className="flex min-w-0 items-center gap-1.5 text-2xs leading-4 text-faint">
+            {scratch ? <SquareDashed className="size-3 shrink-0" /> : <Monogram name={ws!.name} small muted />}
+            <span className="truncate">{scratch ? 'No project' : ws!.name}</span>
+            {t.parentThreadId && <GitBranch className="size-3 shrink-0" aria-label="Branched thread" />}
+            {t.status === 'awaiting_approval' && <span className="shrink-0 text-warning">· needs approval</span>}
+            {t.status === 'error' && <span className="shrink-0 text-error">· failed</span>}
+            {t.status === 'running' && <span className="shrink-0 text-muted-foreground">· working</span>}
+          </span>
+        </span>
+        <span className="mt-[2px] shrink-0 text-2xs text-faint tabular-nums transition-opacity group-hover:opacity-0">{timeAgo(t.updatedAt)}</span>
+      </button>
+      <div className="reveal absolute top-1 right-1 flex items-center">
+        <button aria-label="Settle" title="Settle" onClick={() => act(rpc('thread.settle', { threadId: t.id, settled: true }))}
+          className="flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-background hover:text-foreground">
+          <Check className="size-3.5" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function IconBtn({ label, onClick, active, children }: { label: string; onClick: () => void; active?: boolean; children: React.ReactNode }) {
   return (
     <button type="button" aria-label={label} title={label} onClick={onClick}
-      className={`flex size-8 shrink-0 items-center justify-center rounded-md transition-colors ${active ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground'}`}>
+      className={`flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors ${active ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground'}`}>
       {children}
     </button>
   );
