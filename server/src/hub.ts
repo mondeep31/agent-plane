@@ -1,0 +1,226 @@
+// Thread manager: owns live provider sessions, persists every event, fans out to subscribers.
+import type { AgentEvent, ApprovalDecision, PermissionMode, ProviderKind, StoredEvent, Thread } from '@agent-plane/shared';
+import type { Store } from './db';
+import { acpAdapter } from './providers/acp';
+import { claudeAdapter } from './providers/claude';
+import { codexAdapter } from './providers/codex';
+import { cursorAdapter } from './providers/cursor';
+import { buildHandoff } from './providers/handoff';
+import type { ProviderAdapter, ProviderSession } from './providers/types';
+
+export const adapters: Record<ProviderKind, ProviderAdapter> = {
+  claude: claudeAdapter,
+  codex: codexAdapter,
+  cursor: cursorAdapter,
+  acp: acpAdapter,
+};
+
+type Live = {
+  session: ProviderSession;
+  approvals: Map<string, (d: ApprovalDecision) => void>;
+};
+
+export interface HubListener {
+  onEvent(e: StoredEvent): void;
+  onThread(t: Thread): void;
+  onThreadDeleted(id: string): void;
+}
+
+export class Hub {
+  private live = new Map<string, Live>();
+  private starting = new Map<string, Promise<Live>>();
+  /** Message to prepend to the first turn (portable handoff). */
+  private pendingPrefix = new Map<string, StoredEvent[]>();
+  listeners = new Set<HubListener>();
+
+  constructor(private store: Store, private adaptersMap = adapters) {
+    // Anything "running" at boot was interrupted by a restart.
+    for (const t of store.listThreads())
+      if (t.status === 'running' || t.status === 'awaiting_approval') store.updateThread(t.id, { status: 'idle' });
+  }
+
+  caps() {
+    return Object.fromEntries(Object.entries(this.adaptersMap).map(([k, a]) => [k, a.caps])) as any;
+  }
+
+  // ---- events ----
+  private emit(threadId: string, event: AgentEvent) {
+    const stored = this.store.appendEvent(threadId, event);
+    for (const l of this.listeners) l.onEvent(stored);
+    const patch: Parameters<Store['updateThread']>[1] = {};
+    if (event.type === 'turn_start') patch.status = 'running';
+    if (event.type === 'turn_end') {
+      const t = this.store.getThread(threadId);
+      patch.status = t?.status === 'error' ? 'error' : 'idle';
+    }
+    if (event.type === 'error') patch.status = 'error';
+    if (event.type === 'approval_request') patch.status = 'awaiting_approval';
+    if (event.type === 'approval_resolved') patch.status = 'running';
+    if (event.type === 'text') patch.lastLine = event.text.slice(-200);
+    if (event.type === 'user') patch.lastLine = `› ${event.text.slice(0, 200)}`;
+    if (Object.keys(patch).length) this.pushThread(this.store.updateThread(threadId, patch));
+  }
+
+  private pushThread(t: Thread) {
+    for (const l of this.listeners) l.onThread(t);
+  }
+
+  // ---- sessions ----
+  private async ensureLive(threadId: string, fork?: { fromSessionId: string; at?: string | null } | null): Promise<Live> {
+    const existing = this.live.get(threadId);
+    if (existing) return existing;
+    const inflight = this.starting.get(threadId);
+    if (inflight) return inflight;
+    const p = (async () => {
+      const t = this.store.getThread(threadId);
+      if (!t) throw new Error('thread not found');
+      const profile = this.store.getProfile(t.profileId);
+      if (!profile) throw new Error('profile not found');
+      const ws = this.store.getWorkspace(t.workspaceId);
+      if (!ws) throw new Error('workspace not found');
+      const adapter = this.adaptersMap[profile.provider];
+      const approvals = new Map<string, (d: ApprovalDecision) => void>();
+      const session = await adapter.start({
+        profile, cwd: ws.cwd, mode: t.permissionMode, resumeId: fork ? null : t.providerSessionId, fork,
+        cb: {
+          emit: (e) => this.emit(threadId, e),
+          setSessionId: (sid) => {
+            const cur = this.store.getThread(threadId);
+            if (cur && cur.providerSessionId !== sid) this.pushThread(this.store.updateThread(threadId, { providerSessionId: sid }));
+          },
+          requestApproval: (req) => new Promise<ApprovalDecision>((resolve) => {
+            approvals.set(req.id, resolve);
+            this.emit(threadId, { type: 'approval_request', ...req });
+          }),
+        },
+      });
+      const live = { session, approvals };
+      this.live.set(threadId, live);
+      return live;
+    })();
+    this.starting.set(threadId, p);
+    try { return await p; } finally { this.starting.delete(threadId); }
+  }
+
+  async closeSession(threadId: string) {
+    const l = this.live.get(threadId);
+    if (!l) return;
+    this.live.delete(threadId);
+    for (const r of l.approvals.values()) r('deny');
+    await l.session.close().catch(() => {});
+  }
+
+  // ---- commands ----
+  async create(workspaceId: string, profileId: string, text: string, mode?: PermissionMode): Promise<Thread> {
+    const profile = this.store.getProfile(profileId);
+    if (!profile) throw new Error('profile not found');
+    const caps = this.adaptersMap[profile.provider].caps;
+    const permissionMode = mode && caps.modes.includes(mode) ? mode : caps.modes[0];
+    const t = this.store.insertThread({
+      workspaceId, profileId, title: titleFrom(text), providerSessionId: null, parentThreadId: null, forkPointSeq: null, permissionMode,
+    });
+    this.pushThread(t);
+    this.send(t.id, text).catch(() => {});
+    return t;
+  }
+
+  async send(threadId: string, text: string) {
+    const t = this.store.getThread(threadId);
+    if (!t) throw new Error('thread not found');
+    if (t.settledAt) this.pushThread(this.store.updateThread(threadId, { settledAt: null }));
+    if (t.status === 'error') this.store.updateThread(threadId, { status: 'idle' });
+    this.emit(threadId, { type: 'user', text });
+    try {
+      const live = await this.ensureLive(threadId);
+      const prefix = this.pendingPrefix.get(threadId);
+      this.pendingPrefix.delete(threadId);
+      await live.session.send(prefix ? buildHandoff(prefix, text) : text);
+    } catch (e: any) {
+      this.emit(threadId, { type: 'error', message: e?.message ?? String(e) });
+      this.emit(threadId, { type: 'turn_end', reason: 'error' });
+      await this.closeSession(threadId);
+    }
+  }
+
+  async interrupt(threadId: string) {
+    const l = this.live.get(threadId);
+    if (!l) return;
+    for (const [id, r] of l.approvals) { r('deny'); this.emit(threadId, { type: 'approval_resolved', id, decision: 'deny' }); }
+    l.approvals.clear();
+    await l.session.interrupt();
+  }
+
+  respond(threadId: string, approvalId: string, decision: ApprovalDecision) {
+    const l = this.live.get(threadId);
+    const r = l?.approvals.get(approvalId);
+    if (!r) throw new Error('approval is no longer pending');
+    l!.approvals.delete(approvalId);
+    this.emit(threadId, { type: 'approval_resolved', id: approvalId, decision });
+    r(decision);
+  }
+
+  async setMode(threadId: string, mode: PermissionMode) {
+    const t = this.store.getThread(threadId);
+    if (!t) throw new Error('thread not found');
+    const profile = this.store.getProfile(t.profileId)!;
+    if (!this.adaptersMap[profile.provider].caps.modes.includes(mode)) throw new Error(`${profile.provider} does not support ${mode}`);
+    this.pushThread(this.store.updateThread(threadId, { permissionMode: mode }));
+    await this.live.get(threadId)?.session.setMode?.(mode);
+  }
+
+  settle(threadId: string, settled: boolean) {
+    this.pushThread(this.store.updateThread(threadId, { settledAt: settled ? Date.now() : null }));
+    if (settled) {
+      const t = this.store.getThread(threadId);
+      if (t?.status === 'idle' || t?.status === 'error') void this.closeSession(threadId);
+    }
+  }
+
+  /**
+   * Branch a thread at `atSeq`. Copies the timeline up to that point. Uses the provider's native fork
+   * when same profile + supported + we have an anchor; otherwise primes the new session with a transcript.
+   */
+  async fork(threadId: string, atSeq: number, profileId?: string): Promise<Thread> {
+    const src = this.store.getThread(threadId);
+    if (!src) throw new Error('thread not found');
+    const targetProfile = this.store.getProfile(profileId ?? src.profileId);
+    if (!targetProfile) throw new Error('profile not found');
+    const history = this.store.eventsAfter(threadId, 0, atSeq);
+    // Native anchor = ref of last completed turn at/before atSeq.
+    const anchor = [...history].reverse().find((e) => e.event.type === 'turn_end' && (e.event as any).ref);
+    const adapter = this.adaptersMap[targetProfile.provider];
+    const native = adapter.caps.fork === 'native' && targetProfile.id === src.profileId && !!src.providerSessionId && !!anchor;
+
+    const t = this.store.insertThread({
+      workspaceId: src.workspaceId, profileId: targetProfile.id, title: `${src.title} ⑂`, providerSessionId: null,
+      parentThreadId: src.id, forkPointSeq: atSeq,
+      permissionMode: adapter.caps.modes.includes(src.permissionMode) ? src.permissionMode : adapter.caps.modes[0],
+    });
+    this.store.copyEvents(src.id, t.id, anchor && native ? anchor.seq : atSeq);
+    this.emit(t.id, { type: 'info', message: native ? `Branched from "${src.title}" (native fork)` : `Branched from "${src.title}" (transcript handoff)` });
+    this.pushThread(this.store.updateThread(t.id, { status: 'idle' }));
+
+    if (native) {
+      try {
+        await this.ensureLive(t.id, { fromSessionId: src.providerSessionId!, at: (anchor!.event as any).ref });
+      } catch (e: any) {
+        this.emit(t.id, { type: 'info', message: `Native fork failed (${e.message}); falling back to transcript handoff.` });
+        this.pendingPrefix.set(t.id, history);
+      }
+    } else {
+      this.pendingPrefix.set(t.id, history);
+    }
+    return this.store.getThread(t.id)!;
+  }
+
+  async remove(threadId: string) {
+    await this.closeSession(threadId);
+    this.store.deleteThread(threadId);
+    for (const l of this.listeners) l.onThreadDeleted(threadId);
+  }
+}
+
+function titleFrom(text: string) {
+  const line = text.trim().split('\n')[0];
+  return line.length > 60 ? line.slice(0, 57) + '…' : line || 'New thread';
+}
