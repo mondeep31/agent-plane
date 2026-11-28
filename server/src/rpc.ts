@@ -9,6 +9,7 @@ import { createProject, githubLogin, projectsDir, revealInFinder } from './proje
 import { getSettings, updateSettings } from './settings';
 import { profileActivity } from './activity';
 import { searchFiles } from './filesearch';
+import { vapidKeys, type NotificationService } from './push';
 import { SCRATCH_WORKSPACE_ID } from '@agent-plane/shared';
 import { adapters, type Hub } from './hub';
 
@@ -26,14 +27,35 @@ export interface ConnCtx {
   subscriptions: Set<string>;
   broadcastState(): void;
   broadcastSettings(s: import('@agent-plane/shared').Settings): void;
+  /** This connection's push endpoint and whether its page is visible (for skip-if-visible). */
+  presence: { endpoint: string | null; visible: boolean };
 }
 
 type Handlers = { [M in Method]: (p: RpcMethods[M]['params'], ctx: ConnCtx) => Promise<RpcMethods[M]['result']> | RpcMethods[M]['result'] };
 
-export function makeHandlers(store: Store, hub: Hub): Handlers {
+export function makeHandlers(store: Store, hub: Hub, notify: NotificationService): Handlers {
   return {
     'state.get': () => ({ profiles: store.listProfiles(), workspaces: store.listWorkspaces(), threads: store.listThreads(), caps: hub.caps(), limits: store.getLimits(), settings: getSettings(store) }),
     'settings.get': () => getSettings(store),
+    'push.key': () => ({ publicKey: vapidKeys(store).publicKey }),
+    'push.subscribe': ({ subscription, label }) => {
+      if (!/^https:\/\//.test(subscription?.endpoint ?? '') || !subscription.keys?.p256dh || !subscription.keys?.auth) throw new Error('That is not a valid push subscription.');
+      store.addPushSub(subscription, label || 'Device');
+      return {};
+    },
+    'push.unsubscribe': ({ endpoint }) => { store.removePushSub(endpoint); return {}; },
+    'push.list': () => store.listPushSubs().map(({ keys: _k, ...d }) => d),
+    'push.test': ({ endpoint }) => notify.deliver(
+      { title: 'agent-plane', body: 'Notifications are working on this device.', tag: 'test', url: '/#settings' },
+      { endpoint, skipVisible: false },
+    ),
+    'push.presence': ({ endpoint, visible }, ctx) => {
+      const prev = ctx.presence;
+      if (prev.endpoint && prev.visible) notify.setVisible(prev.endpoint, false);
+      ctx.presence = { endpoint: endpoint ?? null, visible: !!visible };
+      if (endpoint && visible) notify.setVisible(endpoint, true);
+      return {};
+    },
     'profile.activity': async ({ id, windowHours }) => {
       const p = store.getProfile(id);
       if (!p) throw new Error('profile not found');

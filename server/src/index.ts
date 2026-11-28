@@ -7,6 +7,7 @@ import { connectPage, isLocal } from './connect';
 import { openDb } from './db';
 import { Hub } from './hub';
 import { getSettings } from './settings';
+import { checkActionToken, NotificationService, webPushSender } from './push';
 import { makeHandlers, type ConnCtx } from './rpc';
 import { handleUpload, MAX_UPLOAD, pruneUploads, serveUpload } from './uploads';
 
@@ -42,7 +43,9 @@ function scheduleUsageRefresh() {
 scheduleUsageRefresh();
 pruneUploads();
 setInterval(pruneUploads, 24 * 3600 * 1000);
-const handlers = makeHandlers(store, hub);
+const notifications = new NotificationService(store, token, webPushSender(store));
+hub.listeners.add(notifications);
+const handlers = makeHandlers(store, hub, notifications);
 
 type WsData = { ctx: ConnCtx };
 const sockets = new Set<ServerWebSocket<WsData>>();
@@ -71,6 +74,23 @@ function serveStatic(pathname: string): Response {
   return new Response(file, { headers });
 }
 
+/** Allow / Deny tapped on a notification. Authorised by cookie or by the per-approval token. */
+async function respondFromNotification(req: Request): Promise<Response> {
+  let b: any;
+  try { b = await req.json(); } catch { return new Response('bad request', { status: 400 }); }
+  const { threadId, approvalId, decision, actionToken } = b ?? {};
+  if (typeof threadId !== 'string' || typeof approvalId !== 'string' || (decision !== 'allow' && decision !== 'deny' && decision !== 'allow_session'))
+    return new Response('bad request', { status: 400 });
+  const ok = isAuthed(req, token) || (typeof actionToken === 'string' && checkActionToken(token, threadId, approvalId, actionToken));
+  if (!ok) return new Response('unauthorized', { status: 401 });
+  try {
+    hub.respond(threadId, approvalId, decision);
+    return Response.json({ ok: true });
+  } catch (e: any) {
+    return Response.json({ ok: false, error: e?.message ?? 'not pending' }, { status: 409 });
+  }
+}
+
 const server = Bun.serve<WsData>({
   hostname: HOST,
   port: PORT,
@@ -83,10 +103,11 @@ const server = Bun.serve<WsData>({
     // Static shell is public (contains no data); everything else needs auth.
     if (url.pathname === '/ws') {
       if (!isAuthed(req, token)) return new Response('unauthorized', { status: 401 });
-      const ok = srv.upgrade(req, { data: { ctx: { subscriptions: new Set(), broadcastState, broadcastSettings } } });
+      const ok = srv.upgrade(req, { data: { ctx: { subscriptions: new Set(), broadcastState, broadcastSettings, presence: { endpoint: null, visible: false } } } });
       return ok ? undefined : new Response('upgrade failed', { status: 400 });
     }
     if (url.pathname === '/api/me') return Response.json({ authed: isAuthed(req, token) });
+    if (url.pathname === '/api/push/respond' && req.method === 'POST') return respondFromNotification(req);
     if (url.pathname === '/api/upload') {
       if (!isAuthed(req, token)) return new Response('unauthorized', { status: 401 });
       return handleUpload(req);
@@ -111,7 +132,11 @@ const server = Bun.serve<WsData>({
     idleTimeout: 120,
     sendPings: true,
     open(ws) { sockets.add(ws); },
-    close(ws) { sockets.delete(ws); },
+    close(ws) {
+      sockets.delete(ws);
+      const p = ws.data.ctx.presence;
+      if (p.endpoint && p.visible) notifications.setVisible(p.endpoint, false);
+    },
     async message(ws, raw) {
       let msg: ClientMsg;
       try { msg = JSON.parse(String(raw)); } catch { return; }
