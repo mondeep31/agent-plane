@@ -120,13 +120,21 @@ export interface ProfileActivity {
   updatedAt: number;
 }
 
+export interface NotifyPrefs { approval: boolean; finished: boolean; failed: boolean; limits: boolean }
+
 export interface Settings {
   projectsDir: string;
   defaultProfileId: string | null;
   defaultMode: PermissionMode | null;
   /** How often to refresh plan limits in the background, in minutes (0 = off). */
   usageRefreshMins: number;
+  notify: NotifyPrefs;
+  /** Only notify "finished" for turns at least this long. */
+  notifyFinishedAfterSecs: number;
 }
+
+export interface PushSubscriptionJSON { endpoint: string; keys: { p256dh: string; auth: string } }
+export interface PushDevice { endpoint: string; label: string; createdAt: number; lastOkAt: number | null; lastError: string | null }
 
 export interface ProviderCaps {
   fork: 'native' | 'handoff';
@@ -167,6 +175,12 @@ export interface RpcMethods {
   'settings.setProjectsDir': { params: { path: string }; result: { projectsDir: string } };
   'settings.get': { params: {}; result: Settings };
   'profile.activity': { params: { id: string; windowHours?: number }; result: ProfileActivity | null };
+  'push.key': { params: {}; result: { publicKey: string } };
+  'push.subscribe': { params: { subscription: PushSubscriptionJSON; label: string }; result: {} };
+  'push.unsubscribe': { params: { endpoint: string }; result: {} };
+  'push.list': { params: {}; result: PushDevice[] };
+  'push.test': { params: { endpoint?: string }; result: { sent: number; failed: number } };
+  'push.presence': { params: { endpoint: string | null; visible: boolean }; result: {} };
   'settings.update': { params: Partial<Settings>; result: Settings };
   'profile.limits': { params: { id: string }; result: ProfileUsage | null };
   'search': { params: { query: string; workspaceId?: string }; result: SearchHit[] };
