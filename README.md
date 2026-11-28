@@ -6,6 +6,8 @@ Run Claude Code, Codex, Cursor and any ACP agent on your always-on Mac, across *
 - **Workspaces:** named project folders. Each lists its active threads, with the ones that need you sorted to the top. On desktop the sidebar nests each workspace's threads under it.
 - **Branch from here:** fork any thread at any finished turn. Same profile uses the provider's native fork (Claude, Codex). A different profile or provider gets a transcript handoff.
 - **Settle:** mark a thread done and it drops off the dashboard. Sending it a new message brings it back.
+- **One picker:** a single chip in the composer chooses the account, model, effort and permission mode. Picking another account inside a thread continues the chat as a branch on that account.
+- **Launcher (⌘K):** jump to any workspace, or add one by creating a new git project, picking a local folder, or cloning a Git URL or GitHub repo.
 - **Switch models mid-chat:** pick the model and effort from the composer, the way T3 Code does. The list comes from each agent itself (Claude, Codex, ACP), and the change applies to your next message in the same conversation.
 - **Usage tracking:** each thread shows how full its context window is (Claude also shows the estimated session cost). Plan limits (Claude 5-hour and weekly, Codex windows) appear in the sidebar and on the Profiles screen.
 - **Attachments:** send images and files from your phone. Pick them, paste or drop them. Images go to the model directly where supported; other files are saved on the Mac and the agent reads them by path.
