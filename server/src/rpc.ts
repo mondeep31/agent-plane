@@ -1,0 +1,66 @@
+import { readdirSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, resolve } from 'node:path';
+import type { Method, RpcMethods } from '@agent-plane/shared';
+import type { Store } from './db';
+import { detectProfiles } from './detect';
+import { adapters, type Hub } from './hub';
+
+export interface ConnCtx {
+  subscriptions: Set<string>;
+  broadcastState(): void;
+}
+
+type Handlers = { [M in Method]: (p: RpcMethods[M]['params'], ctx: ConnCtx) => Promise<RpcMethods[M]['result']> | RpcMethods[M]['result'] };
+
+export function makeHandlers(store: Store, hub: Hub): Handlers {
+  return {
+    'state.get': () => ({ profiles: store.listProfiles(), workspaces: store.listWorkspaces(), threads: store.listThreads(), caps: hub.caps() }),
+
+    'profile.upsert': (p, ctx) => { const r = store.upsertProfile(p); ctx.broadcastState(); return r; },
+    'profile.delete': (p, ctx) => { store.deleteProfile(p.id); ctx.broadcastState(); return {}; },
+    'profile.probe': async ({ id }) => {
+      const p = store.getProfile(id);
+      if (!p) throw new Error('profile not found');
+      return adapters[p.provider].probe(p);
+    },
+    'profile.detect': () => detectProfiles(store.listProfiles()),
+
+    'workspace.upsert': (p, ctx) => { const r = store.upsertWorkspace(p); ctx.broadcastState(); return r; },
+    'workspace.delete': async ({ id }, ctx) => {
+      for (const t of store.listThreads()) if (t.workspaceId === id) await hub.remove(t.id);
+      store.deleteWorkspace(id);
+      ctx.broadcastState();
+      return {};
+    },
+
+    'thread.create': (p) => hub.create(p.workspaceId, p.profileId, p.text, p.permissionMode),
+    'thread.send': async (p) => { await hub.send(p.threadId, p.text); return {}; },
+    'thread.interrupt': async (p) => { await hub.interrupt(p.threadId); return {}; },
+    'thread.respond': (p) => { hub.respond(p.threadId, p.approvalId, p.decision); return {}; },
+    'thread.fork': (p) => hub.fork(p.threadId, p.atSeq, p.profileId),
+    'thread.settle': (p) => { hub.settle(p.threadId, p.settled); return {}; },
+    'thread.rename': (p) => { store.updateThread(p.threadId, { title: p.title }); return {}; },
+    'thread.setMode': async (p) => { await hub.setMode(p.threadId, p.mode); return {}; },
+    'thread.delete': async (p) => { await hub.remove(p.threadId); return {}; },
+    'thread.subscribe': ({ threadId, afterSeq }, ctx) => {
+      ctx.subscriptions.add(threadId);
+      return { events: store.eventsAfter(threadId, afterSeq) };
+    },
+    'thread.unsubscribe': ({ threadId }, ctx) => { ctx.subscriptions.delete(threadId); return {}; },
+
+    'fs.list': ({ path }) => {
+      const abs = resolve(path?.replace(/^~/, homedir()) || homedir());
+      let dirs: string[] = [];
+      try {
+        dirs = readdirSync(abs, { withFileTypes: true })
+          .filter((d) => d.isDirectory() && !d.name.startsWith('.'))
+          .map((d) => d.name)
+          .sort((a, b) => a.localeCompare(b));
+      } catch {
+        return { path: dirname(abs), dirs: [] };
+      }
+      return { path: abs, dirs };
+    },
+  };
+}
