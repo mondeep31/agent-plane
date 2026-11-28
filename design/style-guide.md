@@ -1,0 +1,87 @@
+# Style guide (living document)
+
+> Update this file whenever a build makes a design decision that differs from it.
+
+## Design philosophy
+Quiet chrome, loud state. Neutrals carry structure; colour is reserved for meaning. Density over decoration: one container with hairline rows beats a stack of cards.
+
+## Colour
+
+Tokens live in `web/src/index.css` and are exposed to Tailwind as `bg-*`, `text-*`, `border-*`.
+
+### Neutrals (dark / light)
+| Token | Dark | Light | Use |
+|---|---|---|---|
+| `background` | `#000` | `#fcfcfd` | Page canvas |
+| `sidebar` | `#0d0d0d` | `#f7f7f8` | Sidebar, rails |
+| `card` | `#0d0d0d` | `#fff` | Raised surfaces: composer, lists |
+| `popover` | `#141414` | `#fff` | Menus, picker, launcher |
+| `muted` | white/3% | `#f4f4f5` | Subtle fills, code |
+| `accent` | white/6% | `#f0f0f1` | Hover and selected rows |
+| `border` | white/8% | `#e7e7ea` | Hairlines |
+| `input` | white/12% | `#d6d6da` | Control outlines |
+| `foreground` | `#ededed` | `#18181b` | Primary text |
+| `muted-foreground` | `#8f8f8f` | `#6b6b74` | Secondary text (meets 4.5:1 on its canvas) |
+| `faint` | `#5c5c5c` | `#a1a1aa` | Tertiary: timestamps, separators |
+
+### Meaning
+| Token | Use |
+|---|---|
+| `primary` (blue) | The one primary action per screen (send, start). Never decoration. |
+| `warning` (amber) | Needs you: pending approval. Also limit bars ≥70%. |
+| `error` (red) | Failed turn, failed tool, limit ≥90%, destructive actions. |
+| `success` (green) | Diff additions, completed tool checkmarks. |
+| Provider brand | Only on the provider logo itself. |
+
+**Do:** pair every colour with a shape or word (icon + label).
+**Don't:** tint surfaces with brand colours; don't use colour for emphasis.
+
+## Status glyphs (shape + colour)
+| State | Glyph | Colour |
+|---|---|---|
+| Idle | hollow ring | faint |
+| Working | spinning arc | foreground |
+| Needs approval | filled dot with halo | warning |
+| Error | filled square-ish dot | error |
+| Settled | check | faint |
+
+## Typography
+- Sans: `-apple-system, BlinkMacSystemFont, "Inter Variable", system-ui`
+- Mono: `ui-monospace, "SF Mono", Menlo`
+
+| Role | Size / line-height | Weight | Notes |
+|---|---|---|---|
+| Page title | 15 / 20 | 600 | −0.01em tracking |
+| Row title | 13 / 18 | 500 | |
+| UI body | 13 / 18 | 400 | |
+| Prose (agent output) | 14 / 23 | 400 | max ~68ch |
+| Meta | 12 / 16 | 400 | muted |
+| Micro (2xs) | 11 / 16 | 400–500 | labels, counts, kbd |
+| Mono data | 11–12 | 400 | paths, ids, tokens, diffs |
+
+Group labels: 11px, medium, muted, no uppercase.
+
+## Spacing
+4px base. Common steps: 4, 6, 8, 12, 16, 24, 32. Rows: 28px (sidebar), 32px (menus), 40–56px (list rows with meta).
+
+## Radius
+- 6px: rows, small buttons, chips
+- 8px: buttons, inputs
+- 12px: lists, panels
+- 16px: composer, launcher, picker
+- full: avatars, status dots
+
+## Elevation
+- Lists and composer: border only, no shadow (dark) / `0 1px 2px rgb(0 0 0 / 4%)` (light).
+- Floating (picker, launcher, menus): `0 16px 48px -12px rgb(0 0 0 / 50%)` + border.
+
+## Motion
+- 120ms for hover/press, 180ms for popovers (`cubic-bezier(0.32, 0.72, 0, 1)`).
+- Working state: 1s linear spin on the arc glyph; shimmer on "Working…" text.
+- Respect `prefers-reduced-motion`: no spin, no shimmer.
+
+## Component patterns
+- **List container:** one `card` surface, 12px radius, rows separated by `border` hairlines. No cards inside cards.
+- **Row actions:** hidden until row hover/focus on desktop; always visible on touch.
+- **Composer:** 16px radius `card` with `input` border; textarea on top, a single toolbar row below (attach, agent picker, context meter, send).
+- **Kbd hints:** 20px chips, `muted` fill, `border` outline, 10px text.
