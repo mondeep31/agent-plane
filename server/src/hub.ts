@@ -35,8 +35,19 @@ export class Hub {
 
   constructor(private store: Store, private adaptersMap = adapters) {
     // Anything "running" at boot was interrupted by a restart.
-    for (const t of store.listThreads())
-      if (t.status === 'running' || t.status === 'awaiting_approval') store.updateThread(t.id, { status: 'idle' });
+    // Their pending approvals died with the old process, so close them out in the log.
+    for (const t of store.listThreads()) {
+      if (t.status !== 'running' && t.status !== 'awaiting_approval') continue;
+      const open = new Set<string>();
+      for (const { event: e } of store.eventsAfter(t.id, 0)) {
+        if (e.type === 'approval_request') open.add(e.id);
+        if (e.type === 'approval_resolved') open.delete(e.id);
+      }
+      for (const id of open) store.appendEvent(t.id, { type: 'approval_resolved', id, decision: 'deny' });
+      store.appendEvent(t.id, { type: 'info', message: 'agent-plane restarted while this turn was running. Send a message to continue.' });
+      store.appendEvent(t.id, { type: 'turn_end', reason: 'interrupted' });
+      store.updateThread(t.id, { status: 'idle' });
+    }
   }
 
   caps() {
