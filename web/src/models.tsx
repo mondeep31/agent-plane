@@ -1,7 +1,7 @@
 // One picker for agent account + model + effort + permissions, after T3 Code's composer picker.
 // Agent tabs on top, searchable models on the left, effort for the highlighted model on the right,
 // permission mode in the footer.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Eye, Loader2, RefreshCw, Search, ShieldCheck, ShieldOff } from 'lucide-react';
 import type { ModelOption, PermissionMode, Profile } from '@agent-plane/shared';
 import { ProviderLogo } from './logos';
@@ -74,6 +74,7 @@ export function AgentPicker({ value, onChange, side = 'top', crossProfileNote }:
   const [hover, setHover] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
+  const place = usePopoverPlacement(ref, open, { width: 640, height: 480, prefer: side });
 
   useEffect(() => {
     if (!open) return;
@@ -131,7 +132,8 @@ export function AgentPicker({ value, onChange, side = 'top', crossProfileNote }:
 
       {open && (
         <div role="dialog" aria-label="Choose agent and model"
-          className={`absolute right-0 z-40 flex max-h-[min(480px,72vh)] w-[min(640px,calc(100vw-24px))] flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-float pop-in ${side === 'top' ? 'bottom-full mb-2' : 'top-full mt-2'} max-sm:fixed max-sm:inset-x-3 max-sm:top-auto max-sm:bottom-24 max-sm:mb-0 max-sm:w-auto`}>
+          style={place ?? { visibility: 'hidden' }}
+          className="pop-in fixed z-50 flex flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-float">
           <div className="flex min-h-0 flex-1">
             {/* Agent accounts: one logo per profile, like T3's provider rail */}
             <div className="flex w-12 shrink-0 flex-col items-center gap-1 overflow-y-auto border-r border-border py-1.5" role="tablist" aria-label="Agent account" aria-orientation="vertical">
@@ -239,6 +241,7 @@ export function ModeSwitch({ value, onChange }: { value: AgentChoice; onChange: 
   const note = current && caps[current.provider]?.note;
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const place = usePopoverPlacement(ref, open, { width: 256, height: 260, prefer: 'top' });
   useEffect(() => {
     if (!open) return;
     const onDown = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
@@ -254,7 +257,7 @@ export function ModeSwitch({ value, onChange }: { value: AgentChoice; onChange: 
         <Icon className="size-3.5" />{MODE_LABEL[value.mode]}<ChevronDown className="size-3" />
       </button>
       {open && (
-        <div role="menu" className="pop-in absolute right-0 bottom-full z-40 mb-1 w-64 rounded-xl border border-border bg-popover p-1 shadow-float">
+        <div role="menu" style={place ?? { visibility: 'hidden' }} className="pop-in fixed z-50 overflow-y-auto rounded-xl border border-border bg-popover p-1 shadow-float">
           {modes.map((m) => {
             const I = MODE_ICON[m] ?? ShieldCheck;
             return (
@@ -282,3 +285,39 @@ const MODE_HINT: Record<string, string> = {
   full_access: 'Runs everything without asking',
   read_only: 'Reads and plans, changes nothing',
 };
+
+/**
+ * Place a popover next to its anchor using fixed positioning, so scroll containers can't clip it.
+ * Opens on the preferred side when it fits, otherwise on whichever side has more room, and caps
+ * its height to that room. Right edges line up with the anchor; it never leaves the viewport.
+ */
+export function usePopoverPlacement(anchor: React.RefObject<HTMLElement | null>, open: boolean, opts: { width: number; height: number; prefer?: 'top' | 'bottom' }) {
+  const [style, setStyle] = useState<React.CSSProperties | null>(null);
+  useLayoutEffect(() => {
+    if (!open) { setStyle(null); return; }
+    const compute = () => {
+      const el = anchor.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const vw = window.innerWidth, vh = window.innerHeight, gap = 8, margin = 12;
+      const width = Math.min(opts.width, vw - margin * 2);
+      const left = Math.min(Math.max(r.right - width, margin), vw - margin - width);
+      const above = r.top - gap - margin;
+      const below = vh - r.bottom - gap - margin;
+      const want = Math.min(opts.height, 0.8 * vh);
+      const preferTop = (opts.prefer ?? 'top') === 'top';
+      const fitsPreferred = (preferTop ? above : below) >= Math.min(want, 360);
+      const useTop = fitsPreferred ? preferTop : above >= below;
+      const room = useTop ? above : below;
+      setStyle({
+        left, width, maxHeight: Math.max(200, Math.min(want, room)),
+        ...(useTop ? { bottom: vh - r.top + gap } : { top: r.bottom + gap }),
+      });
+    };
+    compute();
+    addEventListener('resize', compute);
+    addEventListener('scroll', compute, true);
+    return () => { removeEventListener('resize', compute); removeEventListener('scroll', compute, true); };
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  return style;
+}

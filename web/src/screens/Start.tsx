@@ -174,7 +174,7 @@ function ProjectPicker({ current, projects, onPick, asSubtitle }: { current?: Wo
         {asSubtitle ? 'No project' : current?.name}
       </button>
       {open && (
-        <div role="listbox" className="pop-in absolute top-full left-1/2 z-40 mt-2 w-72 -translate-x-1/2 rounded-xl border border-border bg-popover p-1 text-left text-[13px] font-normal tracking-normal shadow-float">
+        <div role="listbox" className="pop-in absolute top-full left-1/2 z-40 mt-2 w-72 max-w-[calc(100vw-24px)] -translate-x-1/2 rounded-xl border border-border bg-popover p-1 text-left text-[13px] font-normal tracking-normal shadow-float">
           <div className="flex items-center gap-2 border-b border-border px-2 pb-1">
             <Search className="size-3.5 text-faint" />
             <input ref={input} id="project-search" value={q} placeholder="Search projects…" autoComplete="off"
