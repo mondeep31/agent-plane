@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowUp, Check, ChevronRight, GitBranch, MoreHorizontal, Pencil, RotateCcw, Trash2 } from 'lucide-react';
-import type { PermissionMode, Thread } from '@agent-plane/shared';
+import type { Thread } from '@agent-plane/shared';
 import { AttachButton, AttachmentChips, useAttachments } from '../attach';
-import { ModelPicker } from '../models';
+import { AgentPicker, modeFor, type AgentChoice } from '../models';
 import { act, useStore } from '../store';
-import { Button, Header, Menu, MenuItem, MODE_LABEL, ProfileTag, selectCls, StatusLabel, timeAgo, useProfile } from '../ui';
+import { Button, Header, Menu, MenuItem, ProfileTag, StatusLabel, timeAgo, useProfile } from '../ui';
 import { ContextMeter } from '../usage';
 import { rpc } from '../ws';
 import { sortThreads, WorkspaceForm } from './Workspaces';
@@ -121,23 +121,26 @@ function ThreadRow({ t, first }: { t: Thread; first: boolean }) {
 
 function NewTask({ workspaceId, defaultProfileId }: { workspaceId: string; defaultProfileId: string | null }) {
   const { profiles, caps, go } = useStore();
-  const [profileId, setProfileId] = useState(defaultProfileId ?? profiles[0]?.id ?? '');
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
-  const profile = profiles.find((p) => p.id === profileId);
-  const modes = (profile && caps[profile.provider]?.modes) || [];
-  const [mode, setMode] = useState<PermissionMode | ''>('');
-  const effectiveMode = mode && modes.includes(mode) ? mode : modes[0];
   const att = useAttachments();
-  const [model, setModel] = useState<string | null>(null);
-  const [effort, setEffort] = useState<string | null>(null);
-  useEffect(() => { setModel(null); setEffort(null); }, [profileId]);
-  const ready = (text.trim() || att.items.length) && !att.busy && !!profileId;
+  const firstId = defaultProfileId ?? profiles[0]?.id ?? '';
+  const [choice, setChoice] = useState<AgentChoice>(() => ({
+    profileId: firstId, model: null, effort: null, mode: modeFor(caps, profiles.find((p) => p.id === firstId)),
+  }));
+  // Profiles/caps arrive after first render on a cold load.
+  useEffect(() => {
+    if (!choice.profileId && firstId) setChoice((c) => ({ ...c, profileId: firstId, mode: modeFor(caps, profiles.find((p) => p.id === firstId)) }));
+  }, [firstId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const ready = (text.trim() || att.items.length) && !att.busy && !!choice.profileId;
 
   const start = async () => {
     if (!ready) return;
     setBusy(true);
-    const t = await act(rpc('thread.create', { workspaceId, profileId, text: text.trim(), attachments: att.items, permissionMode: effectiveMode, model, effort }));
+    const t = await act(rpc('thread.create', {
+      workspaceId, profileId: choice.profileId, text: text.trim(), attachments: att.items,
+      permissionMode: choice.mode, model: choice.model, effort: choice.effort,
+    }));
     setBusy(false);
     if (t) { setText(''); att.clear(); go({ name: 'thread', id: t.id }); }
   };
@@ -149,17 +152,11 @@ function NewTask({ workspaceId, defaultProfileId }: { workspaceId: string; defau
         <textarea id="new-task" rows={2} placeholder="Start a new task…" value={text}
           onChange={(e) => setText(e.target.value)} onPaste={att.onPaste}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); start(); } }}
-          className="block max-h-48 w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-[max(16px,14px)] outline-none placeholder:text-muted-foreground/70 sm:text-[14px]"
+          className="block max-h-48 w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-[16px] outline-none placeholder:text-muted-foreground/70 sm:text-[14px]"
           style={{ fieldSizing: 'content' } as any} />
         <div className="flex items-center gap-1 px-2 pb-2">
           <AttachButton onFiles={att.add} />
-          <select id="new-task-profile" aria-label="Profile" className={selectCls} value={profileId} onChange={(e) => setProfileId(e.target.value)}>
-            {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
-          <ModelPicker profile={profile} model={model} effort={effort} onChange={(m, e) => { setModel(m); setEffort(e); }} />
-          <select id="new-task-mode" aria-label="Permissions" className={selectCls} value={effectiveMode} onChange={(e) => setMode(e.target.value as PermissionMode)}>
-            {modes.map((m) => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}
-          </select>
+          <AgentPicker value={choice} onChange={setChoice} />
           <Button variant="primary" size="icon" className="ml-auto !size-8 rounded-full" aria-label="Start task" onClick={start} disabled={busy || !ready}>
             <ArrowUp />
           </Button>
