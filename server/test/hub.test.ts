@@ -132,6 +132,23 @@ describe('hub', () => {
     expect(prompt).toContain('Original request:\ndesign the api');
     expect(prompt.endsWith('now implement it')).toBe(true);
   });
+
+  test('switching account keeps the same thread and hands the conversation over once', async () => {
+    const { hub, store, ws, work, cursor, sent } = setup();
+    const t = await hub.create(ws.id, work.id, 'design the api');
+    await tick();
+    const before = store.listThreads?.().length;
+    await hub.switchProfile(t.id, cursor.id, null, null);
+    expect(store.getThread(t.id)!.profileId).toBe(cursor.id);
+    expect(store.getThread(t.id)!.providerSessionId).toBeNull();
+    if (before !== undefined) expect(store.listThreads().length).toBe(before);
+    await hub.send(t.id, 'now implement it');
+    await tick();
+    expect(sent.at(-1)!).toContain('Original request:\ndesign the api');
+    await hub.send(t.id, 'and test it');
+    await tick();
+    expect(sent.at(-1)).toBe('and test it');
+  });
 });
 
 describe('handoff', () => {

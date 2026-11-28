@@ -91,6 +91,7 @@ export function makeHandlers(store: Store, hub: Hub, notify: NotificationService
     'thread.send': async (p) => { await hub.send(p.threadId, p.text, checkAttachments(p.attachments)); return {}; },
     'thread.interrupt': async (p) => { await hub.interrupt(p.threadId); return {}; },
     'thread.respond': (p) => { hub.respond(p.threadId, p.approvalId, p.decision); return {}; },
+    'thread.switchProfile': async (p) => { await hub.switchProfile(p.threadId, p.profileId, p.model, p.effort, p.mode); return {}; },
     'thread.fork': (p) => hub.fork(p.threadId, p.atSeq, p.profileId),
     'thread.settle': (p) => { hub.settle(p.threadId, p.settled); return {}; },
     'thread.rename': (p) => { store.updateThread(p.threadId, { title: p.title }); return {}; },

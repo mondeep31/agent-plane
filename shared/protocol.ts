@@ -155,6 +155,7 @@ export interface RpcMethods {
   'thread.send': { params: { threadId: string; text: string; attachments?: Attachment[] }; result: {} };
   'thread.interrupt': { params: { threadId: string }; result: {} };
   'thread.respond': { params: { threadId: string; approvalId: string; decision: ApprovalDecision }; result: {} };
+  'thread.switchProfile': { params: { threadId: string; profileId: string; model: string | null; effort: string | null; mode?: PermissionMode }; result: {} };
   'thread.fork': { params: { threadId: string; atSeq: number; profileId?: string }; result: Thread };
   'thread.settle': { params: { threadId: string; settled: boolean }; result: {} };
   'thread.rename': { params: { threadId: string; title: string }; result: {} };

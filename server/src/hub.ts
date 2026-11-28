@@ -229,6 +229,27 @@ export class Hub {
     this.emit(threadId, { type: 'info', message: `Switched to ${label}` });
   }
 
+  /**
+   * Move a thread to another account or provider in place. The old session ends; the next message
+   * starts a fresh session there, primed with the conversation so far (structured handoff).
+   */
+  async switchProfile(threadId: string, profileId: string, model: string | null, effort: string | null, mode?: PermissionMode) {
+    const t = this.store.getThread(threadId);
+    if (!t) throw new Error('thread not found');
+    if (t.status === 'running' || t.status === 'awaiting_approval') throw new Error('Wait for the agent to finish, then switch.');
+    const profile = this.store.getProfile(profileId);
+    if (!profile) throw new Error('profile not found');
+    if (profileId === t.profileId) return this.setModel(threadId, model, effort);
+    await this.closeSession(threadId);
+    const caps = this.adaptersMap[profile.provider].caps;
+    const permissionMode = mode && caps.modes.includes(mode) ? mode : caps.modes.includes(t.permissionMode) ? t.permissionMode : caps.modes[0];
+    this.pushThread(this.store.updateThread(threadId, { profileId, providerSessionId: null, model, effort, permissionMode, status: 'idle' }));
+    const history = this.store.eventsAfter(threadId, 0);
+    if (history.length) this.pendingPrefix.set(threadId, history);
+    const name = model ? (this.modelCache.get(profileId)?.list.find((m) => m.id === model)?.name ?? model) : null;
+    this.emit(threadId, { type: 'info', message: `Switched to ${[profile.name, name].filter(Boolean).join(' · ')}. The conversation so far goes with your next message.` });
+  }
+
   async setMode(threadId: string, mode: PermissionMode) {
     const t = this.store.getThread(threadId);
     if (!t) throw new Error('thread not found');

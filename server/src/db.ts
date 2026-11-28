@@ -151,10 +151,10 @@ export class Store {
         full.forkPointSeq, full.permissionMode, full.model, full.effort, now, now);
     return full;
   }
-  updateThread(tid: string, patch: Partial<Pick<Thread, 'title' | 'providerSessionId' | 'status' | 'settledAt' | 'permissionMode' | 'lastLine' | 'model' | 'effort'>>): Thread {
+  updateThread(tid: string, patch: Partial<Pick<Thread, 'title' | 'providerSessionId' | 'status' | 'settledAt' | 'permissionMode' | 'lastLine' | 'model' | 'effort' | 'profileId'>>): Thread {
     const cols: Record<string, string> = {
       title: 'title', providerSessionId: 'provider_session_id', status: 'status', settledAt: 'settled_at',
-      permissionMode: 'permission_mode', lastLine: 'last_line', model: 'model', effort: 'effort',
+      permissionMode: 'permission_mode', lastLine: 'last_line', model: 'model', effort: 'effort', profileId: 'profile_id',
     };
     const sets: string[] = [];
     const vals: any[] = [];
