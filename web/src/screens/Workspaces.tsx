@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
-import { ChevronRight, Folder, FolderOpen, Plus, Search as SearchIcon, Settings2, CornerLeftUp } from 'lucide-react';
+import { ChevronRight, Folder, Plus, Search as SearchIcon, Settings2, CornerLeftUp } from 'lucide-react';
 import type { Thread, Workspace } from '@agent-plane/shared';
 import { act, useStore } from '../store';
 import { Button, Field, Header, inputCls, StatusDot, timeAgo } from '../ui';
+import { Monogram, showLauncher } from '../launcher';
 import { worstWindow } from '../usage';
 import { rpc } from '../ws';
 
@@ -43,7 +44,7 @@ export function Sidebar() {
       </div>
       <div className="flex items-center justify-between px-3 pt-3 pb-1">
         <span className="text-2xs font-medium text-muted-foreground">Workspaces</span>
-        <Button variant="ghost-muted" size="sm" className="!size-6 !px-0" aria-label="New workspace" onClick={() => go({ name: 'home' })}><Plus className="!size-3.5" /></Button>
+        <Button variant="ghost-muted" size="sm" className="!size-6 !px-0" aria-label="New workspace" title="Open or add a workspace (⌘K)" onClick={showLauncher}><Plus className="!size-3.5" /></Button>
       </div>
       <div className="flex-1 overflow-y-auto px-2 pb-2">
         {workspaces.length === 0 && <div className="px-2 py-1 text-xs text-muted-foreground">No workspaces yet</div>}
@@ -57,7 +58,7 @@ export function Sidebar() {
                   <ChevronRight className={`size-3.5 transition-transform ${open ? 'rotate-90' : ''}`} />
                 </button>
                 <button onClick={() => go({ name: 'workspace', id: w.id })} className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
-                  {open ? <FolderOpen className="size-4 shrink-0 text-muted-foreground" /> : <Folder className="size-4 shrink-0 text-muted-foreground" />}
+                  <Monogram name={w.name} />
                   <span className="truncate font-medium">{w.name}</span>
                 </button>
                 {list.some((t) => t.status === 'awaiting_approval') && <span className="size-1.5 rounded-full bg-warning" />}
@@ -112,7 +113,6 @@ function SidebarLimits() {
 export function Home() {
   const { workspaces, profiles, go } = useStore();
   const byWs = useActiveByWorkspace();
-  const [creating, setCreating] = useState(false);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -140,7 +140,7 @@ export function Home() {
                 return (
                   <button key={w.id} onClick={() => go({ name: 'workspace', id: w.id })}
                     className={`flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-accent ${i ? 'border-t border-border' : ''}`}>
-                    <Folder className="size-4 shrink-0 text-muted-foreground" />
+                    <Monogram name={w.name} />
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-[13px] font-medium">{w.name}</div>
                       <div className="truncate font-mono text-2xs text-muted-foreground">{w.cwd}</div>
@@ -156,9 +156,7 @@ export function Home() {
               })}
             </div>
           )}
-          {creating
-            ? <WorkspaceForm initial={{}} onDone={(w) => { setCreating(false); if (w) go({ name: 'workspace', id: w.id }); }} />
-            : <Button className="self-start" onClick={() => setCreating(true)}><Plus /> New workspace</Button>}
+          <Button className="self-start" onClick={showLauncher}><Plus /> New workspace <span className="ml-1 text-2xs text-muted-foreground">⌘K</span></Button>
         </div>
       </div>
     </div>
