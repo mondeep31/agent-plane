@@ -144,3 +144,27 @@ describe('env files', () => {
     } finally { await Bun.file(f).delete(); }
   });
 });
+
+describe('projects', () => {
+  test('repo names from git URLs', async () => {
+    const { repoNameFromUrl } = await import('../src/projects');
+    expect(repoNameFromUrl('https://github.com/vercel/next.js.git')).toBe('next.js');
+    expect(repoNameFromUrl('git@github.com:owner/my-repo.git')).toBe('my-repo');
+    expect(repoNameFromUrl('https://gitlab.com/a/b/c/')).toBe('c');
+  });
+  test('new project runs git init in a fresh folder and refuses to reuse one', async () => {
+    const { createProject } = await import('../src/projects');
+    const parent = `/tmp/ap-proj-${process.pid}`;
+    try {
+      const r = await createProject('new', { name: 'demo app', parent });
+      expect(r.dir).toBe(`${parent}/demo app`);
+      expect(await Bun.file(`${r.dir}/.git/HEAD`).exists()).toBe(true);
+      await Bun.write(`${r.dir}/x`, '1');
+      await expect(createProject('new', { name: 'demo app', parent })).rejects.toThrow(/already exists/);
+      await expect(createProject('github', { repo: 'not a repo', parent })).rejects.toThrow(/owner\/repo/);
+      await expect(createProject('git', { url: 'file:///etc', parent })).rejects.toThrow(/https/);
+    } finally {
+      await Bun.$`rm -rf ${parent}`.quiet();
+    }
+  });
+});
