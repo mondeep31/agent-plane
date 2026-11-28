@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { Profile, ProfileUsage, ProviderCaps, ProviderKind, StoredEvent, Thread, Workspace } from '@agent-plane/shared';
+import type { Profile, ProfileUsage, ProviderCaps, ProviderKind, Settings, StoredEvent, Thread, Workspace } from '@agent-plane/shared';
 import { client, rpc, type ConnState } from './ws';
 
 export type Route =
@@ -8,7 +8,8 @@ export type Route =
   | { name: 'thread'; id: string }
   | { name: 'profiles' }
   | { name: 'search' }
-  | { name: 'workspaces' };
+  | { name: 'workspaces' }
+  | { name: 'settings' };
 
 interface State {
   conn: ConnState;
@@ -18,6 +19,7 @@ interface State {
   threads: Record<string, Thread>;
   caps: Partial<Record<ProviderKind, ProviderCaps>>;
   limits: Record<string, ProfileUsage>;
+  settings: Settings | null;
   /** Scroll target after opening a thread from search. */
   focusSeq: number | null;
   events: Record<string, StoredEvent[]>; // per subscribed thread
@@ -35,6 +37,7 @@ export const useStore = create<State>((set) => ({
   threads: {},
   caps: {},
   limits: {},
+  settings: null,
   focusSeq: null,
   events: {},
   route: parseHash(),
@@ -55,6 +58,7 @@ function routeToHash(r: Route) {
   if (r.name === 'profiles') return '#profiles';
   if (r.name === 'search') return '#search';
   if (r.name === 'workspaces') return '#workspaces';
+  if (r.name === 'settings') return '#settings';
   return `#${r.name}/${r.id}`;
 }
 function parseHash(): Route {
@@ -62,6 +66,7 @@ function parseHash(): Route {
   if (name === 'profiles') return { name: 'profiles' };
   if (name === 'search') return { name: 'search' };
   if (name === 'workspaces') return { name: 'workspaces' };
+  if (name === 'settings') return { name: 'settings' };
   if ((name === 'workspace' || name === 'thread') && id) return { name, id };
   return { name: 'home' };
 }
@@ -98,7 +103,7 @@ export function unsubscribe(threadId: string) {
 async function loadState() {
   const s = await rpc('state.get', {});
   useStore.setState({
-    loaded: true, profiles: s.profiles, workspaces: s.workspaces, caps: s.caps, limits: s.limits ?? {},
+    loaded: true, profiles: s.profiles, workspaces: s.workspaces, caps: s.caps, limits: s.limits ?? {}, settings: s.settings ?? null,
     threads: Object.fromEntries(s.threads.map((t) => [t.id, t])),
   });
   // Resume subscriptions from where we left off; the server replays anything missed.
@@ -114,6 +119,7 @@ client.onPush = (m) => {
     case 'thread_deleted': useStore.setState((s) => { const t = { ...s.threads }; delete t[m.data.id]; return { threads: t }; }); break;
     case 'state': useStore.setState({ profiles: m.data.profiles, workspaces: m.data.workspaces }); break;
     case 'limits': useStore.setState((s) => ({ limits: { ...s.limits, [m.data.profileId]: m.data.usage } })); break;
+    case 'settings': useStore.setState({ settings: m.data }); break;
   }
 };
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') client.poke(); });

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ChevronRight, CornerLeftUp, Folder, FolderPlus, LayoutGrid, Plus, Search as SearchIcon, Settings2, SquareDashed, SquarePen } from 'lucide-react';
+import { ChevronRight, CornerLeftUp, Folder, FolderPlus, LayoutGrid, Plus, Search as SearchIcon, Settings2, SquareDashed, SquarePen, UserRound } from 'lucide-react';
 import { SCRATCH_WORKSPACE_ID, type Thread, type Workspace } from '@agent-plane/shared';
 import { act, useStore } from '../store';
 import { Button, Field, Header, inputCls, Kbd, StatusGlyph, timeAgo } from '../ui';
@@ -88,7 +88,8 @@ export function Sidebar() {
           </button>
         )}
         <div className="flex items-center gap-0.5 pb-1">
-          <IconBtn label="Profiles" active={route.name === 'profiles'} onClick={() => go({ name: 'profiles' })}><Settings2 className="size-4" /></IconBtn>
+          <IconBtn label="Settings" active={route.name === 'settings'} onClick={() => go({ name: 'settings' })}><Settings2 className="size-4" /></IconBtn>
+          <IconBtn label="Profiles" active={route.name === 'profiles'} onClick={() => go({ name: 'profiles' })}><UserRound className="size-4" /></IconBtn>
           <IconBtn label="Workspaces" active={route.name === 'workspaces'} onClick={() => go({ name: 'workspaces' })}><LayoutGrid className="size-4" /></IconBtn>
         </div>
       </div>

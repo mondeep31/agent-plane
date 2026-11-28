@@ -23,10 +23,11 @@ export function Dashboard({ id }: { id: string }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const att = useAttachments();
-  const firstId = ws?.defaultProfileId ?? profiles[0]?.id ?? '';
-  const [choice, setChoice] = useState<AgentChoice>(() => ({ profileId: firstId, model: null, effort: null, mode: modeFor(caps, profiles.find((p) => p.id === firstId)) }));
+  const settings = useStore((s) => s.settings);
+  const firstId = ws?.defaultProfileId ?? settings?.defaultProfileId ?? profiles[0]?.id ?? '';
+  const [choice, setChoice] = useState<AgentChoice>(() => ({ profileId: firstId, model: null, effort: null, mode: modeFor(caps, profiles.find((p) => p.id === firstId), settings?.defaultMode ?? undefined) }));
   useEffect(() => {
-    setChoice({ profileId: firstId, model: null, effort: null, mode: modeFor(caps, profiles.find((p) => p.id === firstId)) });
+    setChoice({ profileId: firstId, model: null, effort: null, mode: modeFor(caps, profiles.find((p) => p.id === firstId), settings?.defaultMode ?? undefined) });
   }, [id, firstId]); // eslint-disable-line react-hooks/exhaustive-deps
   const ready = !!(text.trim() || att.items.length) && !att.busy && !!choice.profileId;
   const start = async () => {

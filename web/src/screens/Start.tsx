@@ -38,10 +38,11 @@ export function Start({ workspaceId }: { workspaceId?: string }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const att = useAttachments();
-  const defaultProfile = ws?.defaultProfileId ?? profiles[0]?.id ?? '';
-  const [choice, setChoice] = useState<AgentChoice>(() => ({ profileId: defaultProfile, model: null, effort: null, mode: modeFor(caps, profiles.find((p) => p.id === defaultProfile)) }));
+  const settings = useStore((s) => s.settings);
+  const defaultProfile = ws?.defaultProfileId ?? settings?.defaultProfileId ?? profiles[0]?.id ?? '';
+  const [choice, setChoice] = useState<AgentChoice>(() => ({ profileId: defaultProfile, model: null, effort: null, mode: modeFor(caps, profiles.find((p) => p.id === defaultProfile), settings?.defaultMode ?? undefined) }));
   useEffect(() => {
-    if (!choice.profileId && defaultProfile) setChoice((c) => ({ ...c, profileId: defaultProfile, mode: modeFor(caps, profiles.find((p) => p.id === defaultProfile)) }));
+    if (!choice.profileId && defaultProfile) setChoice((c) => ({ ...c, profileId: defaultProfile, mode: modeFor(caps, profiles.find((p) => p.id === defaultProfile), settings?.defaultMode ?? undefined) }));
   }, [defaultProfile]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ready = !!(text.trim() || att.items.length) && !att.busy && !!choice.profileId && !!ws;

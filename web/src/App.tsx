@@ -3,6 +3,7 @@ import { useStore } from './store';
 import { Dashboard } from './screens/Dashboard';
 import { Profiles } from './screens/Profiles';
 import { Search } from './screens/Search';
+import { Settings } from './screens/Settings';
 import { ThreadView } from './screens/Thread';
 import { Start } from './screens/Start';
 import { Home, Sidebar } from './screens/Workspaces';
@@ -29,6 +30,7 @@ export default function App() {
   else if (route.name === 'thread') main = <ThreadView key={route.id} id={route.id} />;
   else if (route.name === 'profiles') main = <Profiles />;
   else if (route.name === 'search') main = <Search />;
+  else if (route.name === 'settings') main = <Settings />;
   else main = <Start />;
 
   return (
