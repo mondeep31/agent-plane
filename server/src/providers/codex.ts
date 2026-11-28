@@ -1,6 +1,6 @@
 // Codex via `codex app-server` (JSON-RPC over stdio). One app-server per profile (CODEX_HOME),
 // shared by all threads of that profile; notifications are routed by threadId.
-import type { ApprovalDecision, LimitWindow, PermissionMode, Profile } from '@agent-plane/shared';
+import type { ApprovalDecision, LimitWindow, ModelOption, PermissionMode, Profile } from '@agent-plane/shared';
 import { codexChangesDiff } from './diff';
 import { JsonRpcPeer } from './jsonrpc';
 import { attachmentNote, isImage, profileEnv, resolveBin, truncate, type ProviderAdapter, type ProviderSession, type StartOpts } from './types';
@@ -91,7 +91,9 @@ export const codexAdapter: ProviderAdapter = {
   async start(o: StartOpts): Promise<ProviderSession> {
     const srv = await serverFor(o.profile);
     let mode = o.mode;
-    const base = { cwd: o.cwd, ...MODES[mode] };
+    let model = o.model;
+    let effort = o.effort;
+    const base = { cwd: o.cwd, ...MODES[mode], ...(model ? { model } : {}) };
 
     let res: any;
     if (o.fork) res = await srv.peer.request('thread/fork', { threadId: o.fork.fromSessionId, lastTurnId: o.fork.at ?? null, ...base, excludeTurns: true });
@@ -117,7 +119,7 @@ export const codexAdapter: ProviderAdapter = {
           case 'thread/tokenUsage/updated': {
             const u = p.tokenUsage;
             // `last` is the most recent request: its input is what currently sits in the context window.
-            if (u) o.cb.setUsage({ used: (u.last?.inputTokens ?? 0) + (u.last?.outputTokens ?? 0), max: u.modelContextWindow ?? null, model: null });
+            if (u) o.cb.setUsage({ used: (u.last?.inputTokens ?? 0) + (u.last?.outputTokens ?? 0), max: u.modelContextWindow ?? null, model: model ?? null });
             return;
           }
           case 'account/rateLimits/updated': o.cb.setLimits({ windows: p.windows, plan: p.plan }); return;
@@ -173,18 +175,45 @@ export const codexAdapter: ProviderAdapter = {
         o.cb.emit({ type: 'turn_start' });
         const input: any[] = [{ type: 'text', text: text + attachmentNote(atts, isImage), text_elements: [] }];
         for (const a of atts ?? []) if (isImage(a)) input.push({ type: 'localImage', path: a.path });
-        await srv.peer.request('turn/start', { threadId, input, approvalPolicy: MODES[mode].approvalPolicy });
+        // model/effort ride on every turn, so a switch applies to the next message in the same thread.
+        await srv.peer.request('turn/start', {
+          threadId, input, approvalPolicy: MODES[mode].approvalPolicy,
+          ...(model ? { model } : {}), ...(effort ? { effort } : {}),
+        });
       },
       async interrupt() {
         if (currentTurn) await srv.peer.request('turn/interrupt', { threadId, turnId: currentTurn });
       },
       async setMode(m) { mode = m; },
+      async setModel(m, e) { model = m; effort = e; },
       async close() {
         srv.routes.delete(threadId);
         await srv.peer.request('thread/unsubscribe', { threadId }).catch(() => {});
         void lastCompletedTurn;
       },
     };
+  },
+
+  async models(profile): Promise<ModelOption[]> {
+    const srv = await serverFor(profile);
+    const out: ModelOption[] = [];
+    let cursor: string | null = null;
+    do {
+      const r: any = await srv.peer.request('model/list', cursor ? { cursor } : {});
+      for (const m of r.data ?? []) {
+        if (m.hidden) continue;
+        out.push({
+          id: m.model ?? m.id,
+          name: m.displayName ?? m.model,
+          description: m.description,
+          efforts: (m.supportedReasoningEfforts ?? []).map((e: any) => e.reasoningEffort),
+          defaultEffort: m.defaultReasoningEffort ?? null,
+          isDefault: !!m.isDefault,
+        });
+      }
+      cursor = r.nextCursor ?? null;
+    } while (cursor);
+    return out;
   },
 
   async limits(profile) {
