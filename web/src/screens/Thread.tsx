@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowUp, Check, ChevronRight, CircleAlert, FilePen, GitBranch, Globe, Info, Loader2, MoreHorizontal,
+  ArrowUp, Check, ChevronRight, CircleAlert, FilePen, GitBranch, Globe, Loader2, MoreHorizontal,
   Pencil, RotateCcw, ShieldAlert, Square, SquareTerminal, Trash2, Wrench, X,
 } from 'lucide-react';
 import type { Attachment, StoredEvent, Thread } from '@agent-plane/shared';
@@ -10,7 +10,7 @@ import { ProviderLogo } from '../logos';
 import { Markdown } from '../markdown';
 import { AgentPicker, type AgentChoice } from '../models';
 import { act, subscribe, unsubscribe, useStore } from '../store';
-import { Button, Header, Menu, MenuItem, MenuLabel, StatusLabel, useProfile } from '../ui';
+import { Button, Header, Menu, MenuItem, MenuLabel, StatusGlyph, StatusLabel, useProfile } from '../ui';
 import { ContextMeter } from '../usage';
 import { rpc } from '../ws';
 
@@ -19,7 +19,7 @@ type Item =
   | { kind: 'assistant'; seq: number; id: string; text: string }
   | { kind: 'reasoning'; seq: number; text: string }
   | { kind: 'tool'; seq: number; id: string; name: string; input: string; diff?: string; output?: string; isError?: boolean }
-  | { kind: 'approval'; seq: number; id: string; title: string; detail: string; decision?: string }
+  | { kind: 'approval'; seq: number; id: string; tool: string; title: string; detail: string; decision?: string }
   | { kind: 'note'; seq: number; text: string; tone: 'info' | 'error' }
   | { kind: 'turn_end'; seq: number };
 
@@ -42,7 +42,7 @@ function fold(events: StoredEvent[]): Item[] {
       case 'reasoning': items.push({ kind: 'reasoning', seq, text: e.text }); break;
       case 'tool_call': { const it = { kind: 'tool' as const, seq, id: e.id, name: e.name, input: e.input, diff: e.diff }; byTool.set(e.id, it); items.push(it); break; }
       case 'tool_result': { const it = byTool.get(e.id); if (it) { it.output = e.output; it.isError = e.isError; it.seq = seq; } break; }
-      case 'approval_request': { const it = { kind: 'approval' as const, seq, id: e.id, title: e.title, detail: e.detail }; byApproval.set(e.id, it); items.push(it); break; }
+      case 'approval_request': { const it = { kind: 'approval' as const, seq, id: e.id, tool: e.kind, title: e.title, detail: e.detail }; byApproval.set(e.id, it); items.push(it); break; }
       case 'approval_resolved': { const it = byApproval.get(e.id); if (it) it.decision = e.decision; break; }
       case 'error': items.push({ kind: 'note', seq, text: e.message, tone: 'error' }); break;
       case 'info': items.push({ kind: 'note', seq, text: e.message, tone: 'info' }); break;
@@ -129,11 +129,15 @@ export function ThreadView({ id }: { id: string }) {
               className="h-7 w-full rounded-md border border-input bg-popover px-2 text-[13px] outline-none" />
           </form>
         ) : t.title}
-        subtitle={<span className="inline-flex items-center gap-1.5">{ws?.name}{parent && <><span>·</span><button className="inline-flex items-center gap-1 hover:text-foreground" onClick={() => go({ name: 'thread', id: parent.id })}><GitBranch className="size-3" />{parent.title}</button></>}</span>}
+        subtitle={<span className="inline-flex min-w-0 items-center gap-1.5">
+          <button className="hover:text-foreground" onClick={() => go({ name: 'workspace', id: t.workspaceId })}>{ws?.name}</button>
+          {profile && <><span className="text-faint">·</span><ProviderLogo provider={profile.provider} className="size-3" /><span className="truncate">{profile.name}</span></>}
+          {parent && <><span className="text-faint">·</span><button className="inline-flex min-w-0 items-center gap-1 hover:text-foreground" onClick={() => go({ name: 'thread', id: parent.id })}><GitBranch className="size-3 shrink-0" /><span className="truncate">{parent.title}</span></button></>}
+        </span>}
         right={
           <div className="flex items-center gap-1">
             <span className="hidden sm:inline-flex"><StatusLabel t={t} /></span>
-            <Button variant="outline" size="sm" className="hidden sm:inline-flex" onClick={() => act(rpc('thread.settle', { threadId: id, settled: !t.settledAt }))}>
+            <Button variant="ghost" size="sm" className="hidden sm:inline-flex" onClick={() => act(rpc('thread.settle', { threadId: id, settled: !t.settledAt }))}>
               {t.settledAt ? <><RotateCcw className="!size-3.5" />Unsettle</> : <><Check className="!size-3.5" />Settle</>}
             </Button>
             <Menu trigger={(tg) => <Button variant="ghost-muted" size="icon" aria-label="Thread menu" onClick={tg}><MoreHorizontal /></Button>}>
@@ -162,11 +166,10 @@ export function ThreadView({ id }: { id: string }) {
 
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto"
         onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }}>
-        <div className="gutter lane flex flex-col gap-4 py-4">
+        <div className="gutter lane flex flex-col gap-5 py-6">
           {list.map((b, i) => b.kind === 'work'
             ? <WorkGroup key={`w${b.tools[0].seq}`} tools={b.tools} />
             : <div key={`${b.item.kind}${b.item.seq}-${i}`} data-seq={b.item.seq} className="flex flex-col"><ItemView it={b.item} threadId={id} /></div>)}
-          {t.status === 'running' && <div className="shimmer text-[13px]">Working…</div>}
         </div>
       </div>
 
@@ -242,8 +245,8 @@ function BranchMenu({ threadId, seq }: { threadId: string; seq: number }) {
   };
   return (
     <Menu align="start" side="top" trigger={(t) => (
-      <button onClick={t} className="flex items-center gap-1 rounded px-1 py-0.5 text-2xs text-muted-foreground opacity-60 hover:bg-accent hover:text-foreground hover:opacity-100">
-        <GitBranch className="size-3" /> Branch from here
+      <button onClick={t} className="flex h-6 items-center gap-1 rounded-md px-1.5 text-2xs text-faint transition-colors hover:bg-accent hover:text-foreground">
+        <GitBranch className="size-3" /> Branch
       </button>
     )}>
       {(close) => (
@@ -284,14 +287,27 @@ function ItemView({ it, threadId }: { it: Item; threadId: string }) {
     case 'approval':
       return <ApprovalCard it={it} threadId={threadId} />;
     case 'note':
+      // Errors are content the user must read; info notes (model switch, restart) are quiet dividers.
+      if (it.tone === 'error')
+        return (
+          <div className="flex items-start gap-2 rounded-lg border border-error/25 bg-error-surface px-3 py-2 text-xs text-error">
+            <CircleAlert className="mt-px size-3.5 shrink-0" />
+            <span className="min-w-0 break-words">{it.text}</span>
+          </div>
+        );
       return (
-        <div className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-xs ${it.tone === 'error' ? 'border-error/25 bg-error-surface text-error' : 'border-border text-muted-foreground'}`}>
-          {it.tone === 'error' ? <CircleAlert className="mt-px size-3.5 shrink-0" /> : <Info className="mt-px size-3.5 shrink-0" />}
-          <span className="min-w-0 break-words">{it.text}</span>
+        <div className="flex items-center gap-3 py-1 text-2xs text-faint" role="note">
+          <span className="h-px flex-1 bg-border" />
+          <span className="max-w-[80%] text-center">{it.text}</span>
+          <span className="h-px flex-1 bg-border" />
         </div>
       );
     case 'turn_end':
-      return <div className="-mt-2"><BranchMenu threadId={threadId} seq={it.seq} /></div>;
+      return (
+        <div className="group -mt-4 -mb-1 flex h-5 items-center">
+          <span className="reveal"><BranchMenu threadId={threadId} seq={it.seq} /></span>
+        </div>
+      );
     default:
       return null;
   }
@@ -299,23 +315,51 @@ function ItemView({ it, threadId }: { it: Item; threadId: string }) {
 
 function ApprovalCard({ it, threadId }: { it: Extract<Item, { kind: 'approval' }>; threadId: string }) {
   const respond = (decision: 'allow' | 'allow_session' | 'deny') => act(rpc('thread.respond', { threadId, approvalId: it.id, decision }));
-  const label: Record<string, string> = { allow: 'Allowed once', allow_session: 'Allowed for this session', deny: 'Denied' };
-  const pending = !it.decision;
-  return (
-    <div className={`overflow-hidden rounded-xl border ${pending ? 'border-warning/40' : 'border-border'} bg-card`}>
-      <div className={`flex items-center gap-2 px-3 py-2 text-[13px] ${pending ? 'bg-warning-surface' : ''}`}>
-        <ShieldAlert className={`size-4 shrink-0 ${pending ? 'text-warning' : 'text-muted-foreground'}`} />
-        <span className="min-w-0 flex-1 truncate font-medium">{it.title}</span>
-        {!pending && <span className="shrink-0 text-2xs text-muted-foreground">{label[it.decision!]}</span>}
+  const label: Record<string, string> = { allow: 'Allowed once', allow_session: 'Allowed for session', deny: 'Denied' };
+  const [open, setOpen] = useState(false);
+  if (it.decision) {
+    // Resolved: one quiet line, expandable.
+    const denied = it.decision === 'deny';
+    return (
+      <div className="flex flex-col">
+        <button onClick={() => setOpen((v) => !v)} className="flex min-w-0 items-center gap-2 self-start py-0.5 text-xs text-muted-foreground hover:text-foreground">
+          {denied ? <X className="size-3.5 shrink-0 text-error" /> : <Check className="size-3.5 shrink-0 text-success" />}
+          <span className="shrink-0">{label[it.decision]}</span>
+          <span className="min-w-0 truncate font-mono text-2xs text-faint">{it.title.replace(/^Run:\s*/, '')}</span>
+        </button>
+        {open && it.detail && <pre className="mt-1 ml-5 max-h-48 overflow-auto rounded-lg border border-border bg-card px-3 py-2 font-mono text-2xs whitespace-pre-wrap text-muted-foreground">{it.detail}</pre>}
       </div>
-      {it.detail && <pre className="max-h-48 overflow-auto border-t border-border px-3 py-2 font-mono text-2xs whitespace-pre-wrap text-muted-foreground">{it.detail}</pre>}
-      {pending && (
-        <div className="flex flex-wrap gap-2 border-t border-border px-3 py-2">
-          <Button variant="primary" size="sm" onClick={() => respond('allow')}>Allow</Button>
-          <Button size="sm" onClick={() => respond('allow_session')}>Allow for session</Button>
-          <Button variant="ghost-muted" size="sm" className="ml-auto" onClick={() => respond('deny')}>Deny</Button>
-        </div>
-      )}
+    );
+  }
+  return (
+    <div className="overflow-hidden rounded-xl border border-warning/35 bg-card">
+      <div className="flex items-center gap-2 px-4 pt-3 text-[13px]">
+        <ShieldAlert className="size-4 shrink-0 text-warning" />
+        <span className="font-medium">Approval needed</span>
+        <span className="font-mono text-2xs text-muted-foreground">{it.tool}</span>
+      </div>
+      <pre className="mx-4 mt-2 max-h-48 overflow-auto rounded-lg bg-muted px-3 py-2 font-mono text-xs whitespace-pre-wrap">{it.detail || it.title}</pre>
+      <div className="flex flex-wrap items-center gap-2 px-4 py-3">
+        <Button variant="primary" size="sm" onClick={() => respond('allow')}>Allow once</Button>
+        <Button size="sm" onClick={() => respond('allow_session')}>Allow for session</Button>
+        <Button variant="ghost-muted" size="sm" className="ml-auto hover:!text-error" onClick={() => respond('deny')}>Deny</Button>
+      </div>
+    </div>
+  );
+}
+
+function WorkingPill({ thread }: { thread: Thread }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
+  const secs = Math.max(0, Math.round((now - thread.updatedAt) / 1000));
+  const waiting = thread.status === 'awaiting_approval';
+  return (
+    <div className="mb-2 flex justify-center">
+      <div className="pop-in flex h-7 items-center gap-2 rounded-full border border-border bg-popover px-3 text-2xs shadow-float">
+        <StatusGlyph status={thread.status} />
+        <span className={waiting ? 'text-warning' : 'text-foreground'}>{waiting ? 'Waiting for your approval' : 'Working'}</span>
+        {!waiting && <span className="font-mono text-faint tabular-nums">{Math.floor(secs / 60)}:{String(secs % 60).padStart(2, '0')}</span>}
+      </div>
     </div>
   );
 }
@@ -337,10 +381,11 @@ function Composer({ threadId, busy, footer, note, thread }: { threadId: string; 
   return (
     <div className="safe-bottom gutter pt-1">
       <div className="lane">
+        {busy && <WorkingPill thread={thread} />}
         {note && <div className="px-2 pb-1.5 text-2xs text-muted-foreground">{note}</div>}
-        <div className="rounded-2xl border border-input bg-card shadow-xs/5 focus-within:border-foreground/25" onDrop={att.onDrop} onDragOver={(e) => e.preventDefault()}>
+        <div className="rounded-2xl border border-input bg-card transition-colors focus-within:border-foreground/25" onDrop={att.onDrop} onDragOver={(e) => e.preventDefault()}>
           {(att.items.length > 0 || att.busy) && <div className="px-3 pt-3"><AttachmentChips items={att.items} busy={att.busy} onRemove={att.remove} /></div>}
-          <textarea id="composer" rows={1} placeholder={busy ? 'Agent is working. Send a follow-up or stop it…' : 'Reply…'} value={text}
+          <textarea id="composer" rows={1} placeholder={busy ? 'Send a follow-up…' : 'Reply…'} value={text}
             onChange={(e) => setText(e.target.value)} onPaste={att.onPaste}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); send(); } }}
             className="block max-h-48 min-h-[44px] w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-[16px] outline-none placeholder:text-muted-foreground/70 sm:text-[14px]"
