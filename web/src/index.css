@@ -1,0 +1,77 @@
+@import "tailwindcss";
+
+/* Layout: single column on phones, sidebar + main on wide screens. Quiet neutrals, one teal accent. */
+:root {
+  --bg: #f6f7f8;
+  --panel: #ffffff;
+  --sunken: #eef0f2;
+  --line: #dde1e5;
+  --fg: #16191c;
+  --muted: #69727c;
+  --accent: #1f8a76;
+  --accent-fg: #ffffff;
+  --warn: #b86e00;
+  --warn-bg: #fff4e0;
+  --danger: #c23a3a;
+  --ok: #2f8a4a;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111315;
+    --panel: #181b1e;
+    --sunken: #0c0e10;
+    --line: #2a2f34;
+    --fg: #e8eaec;
+    --muted: #8b949e;
+    --accent: #5fb3a1;
+    --accent-fg: #0c1512;
+    --warn: #e6a23c;
+    --warn-bg: #2b2213;
+    --danger: #ef6b6b;
+    --ok: #5cc27a;
+    color-scheme: dark;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-sunken: var(--sunken);
+  --color-line: var(--line);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+  --color-warn: var(--warn);
+  --color-warn-bg: var(--warn-bg);
+  --color-danger: var(--danger);
+  --color-ok: var(--ok);
+  --font-mono: var(--mono);
+  --font-sans: var(--sans);
+}
+
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--sans);
+  font-size: 15px;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+button { cursor: pointer; }
+button:disabled { cursor: default; opacity: .5; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.safe-top { padding-top: env(safe-area-inset-top, 0px); }
+.safe-bottom { padding-bottom: max(8px, env(safe-area-inset-bottom, 0px)); }
+.gutter { padding-left: max(14px, env(safe-area-inset-left, 0px)); padding-right: max(14px, env(safe-area-inset-right, 0px)); }
+.prose-msg { white-space: pre-wrap; word-break: break-word; line-height: 1.55; }
+.prose-msg code { font-family: var(--mono); font-size: .88em; background: var(--sunken); padding: 1px 4px; border-radius: 4px; }
+.prose-msg pre { font-family: var(--mono); font-size: 12.5px; background: var(--sunken); padding: 10px 12px; border-radius: 8px; overflow-x: auto; white-space: pre; margin: 6px 0; }
+.dot-pulse { animation: pulse 1.4s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .dot-pulse { animation: none; } }
