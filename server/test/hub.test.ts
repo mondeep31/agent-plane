@@ -128,21 +128,45 @@ describe('hub', () => {
     await hub.send(f.id, 'now implement it');
     await tick();
     const prompt = sent.at(-1)!;
-    expect(prompt).toContain('<transcript>');
-    expect(prompt).toContain('User: design the api');
+    expect(prompt).toContain('<previous_session>');
+    expect(prompt).toContain('Original request:\ndesign the api');
     expect(prompt.endsWith('now implement it')).toBe(true);
   });
 });
 
 describe('handoff', () => {
+  const ev = (seq: number, event: any) => ({ seq, threadId: 't', ts: 0, event });
+
+  test('keeps the original goal, changed files and recent turns of a long chat', () => {
+    const events: any[] = [ev(1, { type: 'user', text: 'Build a CSV importer for invoices' }), ev(2, { type: 'text', id: 'r0', text: 'Plan: parser, validator, UI.' })];
+    let seq = 3;
+    for (let i = 1; i <= 40; i++) {
+      events.push(ev(seq++, { type: 'user', text: `step ${i} ` + 'x'.repeat(2000) }));
+      events.push(ev(seq++, { type: 'tool_call', id: `c${i}`, name: 'Edit', input: `src/file${i}.ts`, diff: `--- src/file${i}.ts\n+++ src/file${i}.ts\n@@ -1 +1 @@\n-a\n+b` }));
+      events.push(ev(seq++, { type: 'tool_result', id: `c${i}`, output: 'ok' }));
+      events.push(ev(seq++, { type: 'text', id: `r${i}`, text: `done step ${i} ` + 'y'.repeat(3000) }));
+    }
+    events.push(ev(seq++, { type: 'tool_call', id: 'sh', name: 'Bash', input: 'bun test' }));
+    const out = buildHandoff(events, 'next please');
+    expect(out.length).toBeLessThan(60_000);
+    expect(out).toContain('Original request:\nBuild a CSV importer for invoices');
+    expect(out).toContain('Plan: parser, validator, UI.');
+    expect(out).toContain('- src/file1.ts');
+    expect(out).toContain('- src/file40.ts');
+    expect(out).toContain('- bun test');
+    expect(out).toContain('done step 40');
+    expect(out).toMatch(/older turns? omitted/);
+    expect(out.endsWith('next please')).toBe(true);
+  });
+
   test('uses final text over deltas', () => {
     const out = buildHandoff([
       { seq: 1, threadId: 't', ts: 0, event: { type: 'user', text: 'hi' } },
       { seq: 2, threadId: 't', ts: 0, event: { type: 'text_delta', id: 'a', text: 'hel' } },
       { seq: 3, threadId: 't', ts: 0, event: { type: 'text', id: 'a', text: 'hello' } },
     ], 'next');
-    expect(out).toContain('Assistant: hello');
-    expect(out).not.toContain('Assistant: hel\n');
+    expect(out).toContain('First reply:\nhello');
+    expect(out).not.toMatch(/\bhel\n/);
   });
 });
 

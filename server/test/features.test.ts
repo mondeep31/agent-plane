@@ -210,3 +210,19 @@ describe('cursor models', () => {
     expect(list[0].description).toContain('CURSOR_API_KEY');
   });
 });
+
+describe('search in tool activity', () => {
+  test('finds commands, output and diffs, including quoted text', () => {
+    const store = openDb(':memory:');
+    const p = store.upsertProfile({ name: 'W', provider: 'claude', env: {}, command: null, color: '' });
+    const w = store.upsertWorkspace({ name: 'P', cwd: '/tmp', defaultProfileId: p.id });
+    const t = store.insertThread({ workspaceId: w.id, profileId: p.id, title: 'Importer', providerSessionId: null, parentThreadId: null, forkPointSeq: null, permissionMode: 'supervised' });
+    store.appendEvent(t.id, { type: 'user', text: 'fix it' });
+    store.appendEvent(t.id, { type: 'tool_call', id: 'a', name: 'Bash', input: 'rg "parseInvoice" src' });
+    store.appendEvent(t.id, { type: 'tool_result', id: 'a', output: 'src/importer.ts:3: line.split(",")' });
+    const byCmd = store.search('"parseInvoice"');
+    expect(byCmd[0]?.kind).toBe('tool');
+    expect(byCmd[0]?.snippet).toContain('Bash:');
+    expect(store.search('split(",")')[0]?.snippet).toContain('output:');
+  });
+});
