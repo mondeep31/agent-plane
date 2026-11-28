@@ -6,6 +6,10 @@ Run Claude Code, Codex, Cursor and any ACP agent on your always-on Mac, across *
 - **Workspaces:** named project folders. Each lists its active threads, with the ones that need you sorted to the top. On desktop the sidebar nests each workspace's threads under it.
 - **Branch from here:** fork any thread at any finished turn. Same profile uses the provider's native fork (Claude, Codex). A different profile or provider gets a transcript handoff.
 - **Settle:** mark a thread done and it drops off the dashboard. Sending it a new message brings it back.
+- **Usage tracking:** each thread shows how full its context window is (Claude also shows the estimated session cost). Plan limits (Claude 5-hour and weekly, Codex windows) appear in the sidebar and on the Profiles screen.
+- **Attachments:** send images and files from your phone. Pick them, paste or drop them. Images go to the model directly where supported; other files are saved on the Mac and the agent reads them by path.
+- **Readable output:** agent replies render as markdown (headings, lists, tables, code). File edits show as a diff with line numbers.
+- **Search:** find any thread by title or message text, including settled ones.
 - **Approvals from your phone:** Allow, Allow for session, or Deny tool calls.
 - **Restart-safe:** if the Mac app restarts mid-turn, the thread is marked interrupted and any pending approval is closed, so nothing hangs.
 - **Lossless reconnect:** every event is stored with a sequence number. The phone resumes where it left off, and agents keep running while it's offline.
