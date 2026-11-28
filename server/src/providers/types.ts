@@ -1,5 +1,5 @@
 import { homedir } from 'node:os';
-import type { AgentEvent, ApprovalDecision, PermissionMode, Profile, ProviderCaps, ProviderKind } from '@agent-plane/shared';
+import type { AgentEvent, ApprovalDecision, Attachment, ContextUsage, PermissionMode, Profile, ProfileUsage, ProviderCaps, ProviderKind } from '@agent-plane/shared';
 
 export interface SessionCallbacks {
   emit: (e: AgentEvent) => void;
@@ -7,6 +7,10 @@ export interface SessionCallbacks {
   setSessionId: (id: string) => void;
   /** Ask the user; resolves when they decide. Adapter supplies a stable id. */
   requestApproval: (req: { id: string; kind: string; title: string; detail: string }) => Promise<ApprovalDecision>;
+  /** Context-window fill for this thread. */
+  setUsage: (u: Omit<ContextUsage, 'updatedAt'>) => void;
+  /** Account-wide plan limits seen on this session (applies to the whole profile). */
+  setLimits: (u: Omit<ProfileUsage, 'updatedAt'>) => void;
 }
 
 export interface StartOpts {
@@ -22,7 +26,7 @@ export interface StartOpts {
 
 export interface ProviderSession {
   /** Sends a user turn. Resolves once the turn has *started* (not finished). */
-  send(text: string): Promise<void>;
+  send(text: string, attachments?: Attachment[]): Promise<void>;
   interrupt(): Promise<void>;
   setMode?(mode: PermissionMode): Promise<void>;
   close(): Promise<void>;
@@ -33,6 +37,18 @@ export interface ProviderAdapter {
   caps: ProviderCaps;
   start(opts: StartOpts): Promise<ProviderSession>;
   probe(profile: Profile): Promise<{ ok: boolean; account?: string; error?: string }>;
+  /** Plan rate-limit windows for the account, if the provider exposes them. */
+  limits?(profile: Profile): Promise<Omit<ProfileUsage, 'updatedAt'> | null>;
+}
+
+const IMAGE_MIME = /^image\/(png|jpe?g|gif|webp)$/;
+export const isImage = (a: Attachment) => IMAGE_MIME.test(a.mime);
+
+/** Text fallback: tell the agent where non-inlined files live so it can read them. */
+export function attachmentNote(atts: Attachment[] | undefined, inlined: (a: Attachment) => boolean = () => false): string {
+  const rest = (atts ?? []).filter((a) => !inlined(a));
+  if (!rest.length) return '';
+  return '\n\n[Attached files — read them from disk:]\n' + rest.map((a) => `- ${a.path} (${a.name}, ${a.mime || 'file'}, ${a.size} bytes)`).join('\n');
 }
 
 /**
