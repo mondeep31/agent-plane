@@ -168,3 +168,24 @@ describe('projects', () => {
     }
   });
 });
+
+describe('no project', () => {
+  test('a built-in scratch workspace exists and cannot be deleted', async () => {
+    const { SCRATCH_WORKSPACE_ID } = await import('@agent-plane/shared');
+    const store = openDb(':memory:');
+    const w = store.getWorkspace(SCRATCH_WORKSPACE_ID);
+    expect(w?.name).toBe('No project');
+    expect(() => store.deleteWorkspace(SCRATCH_WORKSPACE_ID)).toThrow(/cannot be deleted/);
+    store.ensureScratch('/tmp/agent-plane-scratch');
+    expect(store.listWorkspaces().filter((x) => x.id === SCRATCH_WORKSPACE_ID)).toHaveLength(1);
+  });
+});
+
+describe('projects folder', () => {
+  test('defaults to ~/.agent-plane/projects and honours a saved setting', async () => {
+    const { projectsDir } = await import('../src/projects');
+    const { DATA_DIR } = await import('../src/db');
+    expect(projectsDir(null)).toBe(`${DATA_DIR}/projects`);
+    expect(projectsDir('/tmp/ap-custom-projects')).toBe('/tmp/ap-custom-projects');
+  });
+});
