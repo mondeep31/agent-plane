@@ -1,9 +1,9 @@
-import { useState } from 'react';
-import { Check, Gauge, Plus, ScanSearch, X } from 'lucide-react';
+import { Fragment, useState } from 'react';
+import { Check, Gauge, MoreHorizontal, Pencil, Plus, ScanSearch, UserCheck, X } from 'lucide-react';
 import type { Profile, ProviderKind } from '@agent-plane/shared';
 import { act, useStore } from '../store';
-import { Button, Field, Header, inputCls, PROVIDER_LABEL } from '../ui';
-import { LimitBars } from '../usage';
+import { Button, Field, Header, inputCls, Menu, MenuItem, PROVIDER_LABEL } from '../ui';
+import { LimitBars, worstWindow } from '../usage';
 import { ProviderLogo } from '../logos';
 import { rpc } from '../ws';
 
@@ -32,6 +32,7 @@ export function Profiles() {
   const [editing, setEditing] = useState<Draft | null>(null);
   const [suggested, setSuggested] = useState<Omit<Profile, 'id'>[] | null>(null);
   const [probes, setProbes] = useState<Record<string, Probe>>({});
+  const [open, setOpen] = useState<Record<string, boolean>>({});
 
   const probe = async (id: string) => {
     setProbes((p) => ({ ...p, [id]: 'loading' }));
@@ -41,7 +42,7 @@ export function Profiles() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <Header title="Profiles" subtitle="Logged-in agent accounts on this Mac" back={() => go({ name: 'home' })}
+      <Header title="Profiles" subtitle="Each account runs with its own config folder, so work and personal never mix" back={() => go({ name: 'home' })}
         right={!editing && (
           <div className="flex gap-1">
             <Button variant="ghost-muted" size="sm" onClick={async () => setSuggested((await act(rpc('profile.detect', {}))) ?? [])}><ScanSearch className="!size-3.5" />Detect</Button>
@@ -50,9 +51,6 @@ export function Profiles() {
         )} />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="gutter lane flex flex-col gap-4 py-3">
-          <p className="px-1 text-xs leading-relaxed text-muted-foreground">
-            Each profile runs with its own config folder, so work and personal accounts never mix.
-          </p>
 
           {suggested && (
             <div className="overflow-hidden rounded-xl border border-dashed border-input">
@@ -79,34 +77,62 @@ export function Profiles() {
             <div className="overflow-hidden rounded-xl border border-border bg-card">
               {profiles.map((p, i) => {
                 const pr = probes[p.id];
-                const env = Object.entries(p.env).map(([k, v]) => `${k}=${v}`).join(' ');
+                const env = Object.entries(p.env).map(([k, v]) => `${k}=${v}`).join('  ');
+                const lim = limits[p.id];
+                const worst = worstWindow(lim);
+                const expanded = !!open[p.id];
                 return (
-                  <div key={p.id} className={`flex items-start gap-3 px-4 py-3 ${i ? 'border-t border-border' : ''}`}>
-                    <span className="relative mt-0.5 shrink-0"><ProviderLogo provider={p.provider} className="size-4" /><span className="absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full ring-2 ring-card" style={{ background: p.color }} /></span>
-                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                      <div className="flex items-center gap-2">
-                        <span className="truncate text-[13px] font-medium">{p.name}</span>
-                        <span className="shrink-0 rounded border border-border px-1.5 text-2xs text-muted-foreground">{PROVIDER_LABEL[p.provider]}</span>
+                  <div key={p.id} className={`group ${i ? 'border-t border-border' : ''}`}>
+                    <div className="flex items-center gap-3 px-4 py-3">
+                      <span className="relative shrink-0">
+                        <ProviderLogo provider={p.provider} className="size-5" />
+                        <span className="absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-card" style={{ background: p.color }} />
+                      </span>
+                      <button onClick={() => setOpen((m) => ({ ...m, [p.id]: !expanded }))} className="flex min-w-0 flex-1 flex-col gap-0.5 text-left">
+                        <span className="flex min-w-0 items-center gap-2">
+                          <span className="truncate text-[13px] font-medium">{p.name}</span>
+                          <span className="shrink-0 text-2xs text-faint">{PROVIDER_LABEL[p.provider]}</span>
+                        </span>
+                        <span className={`flex min-w-0 items-center gap-1 text-xs ${pr === 'loading' ? 'shimmer' : pr && pr.ok ? 'text-muted-foreground' : pr ? 'text-error' : 'text-faint'}`}>
+                          {pr === 'loading' ? 'Checking login…'
+                            : pr?.ok ? <><Check className="size-3 shrink-0 text-success" /><span className="truncate">{pr.account ?? 'Signed in'}</span></>
+                            : pr ? <><X className="size-3 shrink-0" /><span className="truncate">{pr.error}</span></>
+                            : <span className="truncate font-mono text-2xs">{env || p.command || 'Default login'}</span>}
+                        </span>
+                      </button>
+
+                      {worst ? (
+                        <span className="hidden w-40 shrink-0 items-center gap-2 text-2xs text-muted-foreground sm:flex" title={`${worst.label} limit`}>
+                          <span className="w-12 shrink-0 truncate text-faint">{worst.label}</span>
+                          <span className="h-[3px] flex-1 overflow-hidden rounded-full bg-border">
+                            <span className="block h-full rounded-full" style={{ width: `${Math.min(100, worst.usedPercent)}%`, background: worst.usedPercent >= 90 ? 'var(--error)' : worst.usedPercent >= 70 ? 'var(--warning)' : 'var(--muted-foreground)' }} />
+                          </span>
+                          <span className="w-8 text-right font-mono text-[10px] tabular-nums">{worst.usedPercent}%</span>
+                        </span>
+                      ) : <span className="hidden w-40 shrink-0 text-right text-2xs text-faint sm:block">{p.provider === 'claude' || p.provider === 'codex' ? 'Usage not checked' : 'No plan limits'}</span>}
+
+                      <Menu trigger={(t) => <Button variant="ghost-muted" size="icon" className="!size-7" aria-label={`${p.name} actions`} onClick={t}><MoreHorizontal className="!size-4" /></Button>}>
+                        {(close) => (
+                          <>
+                            <MenuItem onClick={() => { close(); probe(p.id); }}><UserCheck />Check login</MenuItem>
+                            {(p.provider === 'claude' || p.provider === 'codex') && (
+                              <MenuItem onClick={() => { close(); refreshLimits(p.id); }}><Gauge />{limitsLoading[p.id] ? 'Checking usage…' : 'Refresh usage'}</MenuItem>
+                            )}
+                            <MenuItem onClick={() => { close(); setEditing(p); }}><Pencil />Edit</MenuItem>
+                          </>
+                        )}
+                      </Menu>
+                    </div>
+                    {expanded && (
+                      <div className="flex flex-col gap-3 border-t border-border bg-muted px-4 py-3 pl-12">
+                        {lim?.windows.length ? <div className="max-w-sm"><LimitBars usage={lim} /></div> : null}
+                        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-2xs">
+                          {Object.entries(p.env).map(([k, v]) => (<Fragment key={k}><dt className="font-mono text-faint">{k}</dt><dd className="min-w-0 truncate font-mono text-muted-foreground">{v}</dd></Fragment>))}
+                          {p.command && <><dt className="font-mono text-faint">command</dt><dd className="min-w-0 truncate font-mono text-muted-foreground">{p.command}</dd></>}
+                          {!Object.keys(p.env).length && !p.command && <><dt className="text-faint">Login</dt><dd className="text-muted-foreground">Default for {PROVIDER_LABEL[p.provider]}</dd></>}
+                        </dl>
                       </div>
-                      {(env || p.command) && <div className="truncate font-mono text-2xs text-muted-foreground">{env} {p.command}</div>}
-                      {limits[p.id]?.windows.length ? (
-                        <div className="mt-2 max-w-sm"><LimitBars usage={limits[p.id]} /></div>
-                      ) : null}
-                      {pr && (
-                        <div className={`flex items-center gap-1 text-2xs ${pr === 'loading' ? 'shimmer' : pr.ok ? 'text-success' : 'text-error'}`}>
-                          {pr === 'loading' ? 'Checking login…' : pr.ok ? <><Check className="size-3" />{pr.account ?? 'Ready'}</> : <><X className="size-3" />{pr.error}</>}
-                        </div>
-                      )}
-                    </div>
-                    <div className="flex shrink-0 flex-wrap justify-end gap-1">
-                      {(p.provider === 'claude' || p.provider === 'codex') && (
-                        <Button variant="ghost-muted" size="sm" onClick={() => refreshLimits(p.id)} disabled={limitsLoading[p.id]}>
-                          <Gauge className="!size-3.5" />{limitsLoading[p.id] ? 'Checking…' : 'Usage'}
-                        </Button>
-                      )}
-                      <Button variant="ghost-muted" size="sm" onClick={() => probe(p.id)}>Check login</Button>
-                      <Button variant="ghost-muted" size="sm" onClick={() => setEditing(p)}>Edit</Button>
-                    </div>
+                    )}
                   </div>
                 );
               })}
