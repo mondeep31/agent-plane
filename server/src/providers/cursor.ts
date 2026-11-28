@@ -32,6 +32,7 @@ export const cursorAdapter: ProviderAdapter = {
   async start(o: StartOpts): Promise<ProviderSession> {
     let chatId = o.resumeId ?? null;
     let mode = o.mode;
+    let model = o.model;
     let proc: ReturnType<typeof Bun.spawn> | null = null;
     const bin = resolveBin('cursor-agent', o.profile.command);
 
@@ -42,6 +43,7 @@ export const cursorAdapter: ProviderAdapter = {
         o.cb.emit({ type: 'turn_start' });
         const args = [bin, '-p', '--output-format', 'stream-json'];
         if (mode === 'full_access') args.push('--force');
+        if (model) args.push('--model', model); // per turn, so switching applies to the next message
         if (chatId) args.push('--resume', chatId);
         args.push(text);
         const p = Bun.spawn(args, { cwd: o.cwd, env: profileEnv(o.profile), stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' });
@@ -85,8 +87,14 @@ export const cursorAdapter: ProviderAdapter = {
       },
       async interrupt() { proc?.kill('SIGINT'); },
       async setMode(m) { mode = m; },
+      async setModel(m) { model = m; },
       async close() { proc?.kill(); },
     };
+  },
+
+  // cursor-agent has no model-list command; offer its documented model names. Any other name can be typed in the picker.
+  async models() {
+    return ['auto', 'gpt-5', 'sonnet-4', 'sonnet-4-thinking', 'opus-4.1'].map((id, i) => ({ id, name: id, efforts: [], isDefault: i === 0 }));
   },
 
   async probe(profile: Profile) {
