@@ -135,6 +135,12 @@ export interface RpcMethods {
   'thread.subscribe': { params: { threadId: string; afterSeq: number }; result: { events: StoredEvent[] } };
   'thread.unsubscribe': { params: { threadId: string }; result: {} };
   'fs.list': { params: { path: string }; result: { path: string; dirs: string[] } };
+  /** Create a project folder (git init) or clone a repo, then add it as a workspace. */
+  'workspace.createFrom': {
+    params: { source: 'new' | 'git' | 'github'; name?: string; url?: string; repo?: string; parent?: string; defaultProfileId?: string | null };
+    result: Workspace;
+  };
+  'fs.home': { params: {}; result: { home: string; projectsDir: string } };
   'profile.limits': { params: { id: string }; result: ProfileUsage | null };
   'search': { params: { query: string; workspaceId?: string }; result: SearchHit[] };
 }
