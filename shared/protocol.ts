@@ -14,6 +14,9 @@ export interface Profile {
   color: string;
 }
 
+/** Built-in workspace for threads that aren't tied to a project ("No project"). */
+export const SCRATCH_WORKSPACE_ID = 'scratch';
+
 export interface Workspace {
   id: string;
   name: string;
@@ -137,10 +140,12 @@ export interface RpcMethods {
   'fs.list': { params: { path: string }; result: { path: string; dirs: string[] } };
   /** Create a project folder (git init) or clone a repo, then add it as a workspace. */
   'workspace.createFrom': {
-    params: { source: 'new' | 'git' | 'github'; name?: string; url?: string; repo?: string; parent?: string; defaultProfileId?: string | null };
+    params: { source: 'new' | 'git' | 'github'; name?: string; url?: string; repo?: string; parent?: string; githubPrivate?: boolean; defaultProfileId?: string | null };
     result: Workspace;
   };
-  'fs.home': { params: {}; result: { home: string; projectsDir: string } };
+  'fs.home': { params: {}; result: { home: string; projectsDir: string; githubLogin: string | null } };
+  'fs.reveal': { params: { path: string }; result: {} };
+  'settings.setProjectsDir': { params: { path: string }; result: { projectsDir: string } };
   'profile.limits': { params: { id: string }; result: ProfileUsage | null };
   'search': { params: { query: string; workspaceId?: string }; result: SearchHit[] };
 }

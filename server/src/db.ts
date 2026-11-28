@@ -2,6 +2,7 @@ import { Database } from 'bun:sqlite';
 import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { SCRATCH_WORKSPACE_ID } from '@agent-plane/shared';
 import type { AgentEvent, ContextUsage, Profile, ProfileUsage, SearchHit, StoredEvent, Thread, Workspace } from '@agent-plane/shared';
 
 export const DATA_DIR = process.env.AGENT_PLANE_HOME ?? join(homedir(), '.agent-plane');
@@ -31,7 +32,9 @@ export function openDb(path = join(DATA_DIR, 'agent-plane.sqlite')) {
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
   db.exec(SCHEMA);
   migrate(db);
-  return new Store(db);
+  const store = new Store(db);
+  store.ensureScratch(path === ':memory:' ? join('/tmp', 'agent-plane-scratch') : join(DATA_DIR, 'scratch'));
+  return store;
 }
 
 /** Additive migrations for databases created by earlier versions. */
@@ -93,6 +96,13 @@ export class Store {
     this.db.query('DELETE FROM profiles WHERE id = ?').run(pid);
   }
 
+  /** "No project" threads run in a scratch folder inside the data dir. */
+  ensureScratch(dir: string) {
+    mkdirSync(dir, { recursive: true });
+    this.db.query(`INSERT INTO workspaces (id, name, cwd, default_profile_id, created_at) VALUES (?, 'No project', ?, NULL, 0)
+      ON CONFLICT(id) DO UPDATE SET cwd = excluded.cwd`).run(SCRATCH_WORKSPACE_ID, dir);
+  }
+
   // workspaces
   listWorkspaces(): Workspace[] {
     return this.db.query('SELECT * FROM workspaces ORDER BY created_at').all().map(rowToWorkspace);
@@ -110,6 +120,7 @@ export class Store {
     return full;
   }
   deleteWorkspace(wid: string) {
+    if (wid === SCRATCH_WORKSPACE_ID) throw new Error('The No project space cannot be deleted.');
     this.db.transaction(() => {
       this.db.query('DELETE FROM events WHERE thread_id IN (SELECT id FROM threads WHERE workspace_id = ?)').run(wid);
       this.db.query('DELETE FROM threads WHERE workspace_id = ?').run(wid);
