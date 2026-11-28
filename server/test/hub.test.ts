@@ -7,8 +7,11 @@ import type { ProviderAdapter, StartOpts } from '../src/providers/types';
 import { profileEnv } from '../src/providers/types';
 
 /** Scripted fake provider: echoes text, asks approval when the message contains "rm". */
+const modelLog: { model: string | null; effort: string | null }[] = [];
+
 function fakeAdapter(kind: ProviderKind, fork: 'native' | 'handoff', log: StartOpts[], sent: string[]): ProviderAdapter {
   return {
+    async models() { return [{ id: 'big', name: 'Big', efforts: ['low', 'high'], isDefault: true }, { id: 'small', name: 'Small', efforts: [] }]; },
     kind,
     caps: { fork, modes: ['supervised', 'full_access'] },
     async probe() { return { ok: true, account: 'fake' }; },
@@ -30,6 +33,7 @@ function fakeAdapter(kind: ProviderKind, fork: 'native' | 'handoff', log: StartO
           })();
         },
         async interrupt() {},
+        async setModel(model, effort) { modelLog.push({ model, effort }); },
         async close() {},
       };
     },
@@ -167,5 +171,49 @@ describe('restart recovery', () => {
     const types = store.eventsAfter(t.id, 0).map((e) => e.event.type);
     expect(types).toEqual(['approval_request', 'approval_resolved', 'info', 'turn_end']);
     expect(store.getThread(t.id)!.status).toBe('idle');
+  });
+});
+
+describe('model switching', () => {
+  test('new thread starts on the chosen model and effort', async () => {
+    const { hub, ws, work, starts } = setup();
+    const t = await hub.create(ws.id, work.id, 'hi', undefined, undefined, 'big', 'high');
+    await tick();
+    expect(t.model).toBe('big');
+    expect(starts.at(-1)!.model).toBe('big');
+    expect(starts.at(-1)!.effort).toBe('high');
+  });
+
+  test('switching mid-chat updates the live session and is recorded in the timeline', async () => {
+    const { hub, store, ws, work } = setup();
+    modelLog.length = 0;
+    const t = await hub.create(ws.id, work.id, 'hi');
+    await tick();
+    await hub.setModel(t.id, 'small', null);
+    expect(modelLog).toEqual([{ model: 'small', effort: null }]);
+    expect(store.getThread(t.id)!.model).toBe('small');
+    const last = store.eventsAfter(t.id, 0).at(-1)!.event;
+    expect(last).toEqual({ type: 'info', message: 'Switched to small' });
+    await hub.setModel(t.id, 'small', null); // no-op
+    expect(modelLog).toHaveLength(1);
+  });
+
+  test('same-profile fork keeps the model; cross-profile fork does not', async () => {
+    const { hub, store, ws, work, cursor } = setup();
+    const t = await hub.create(ws.id, work.id, 'hi', undefined, undefined, 'big', 'low');
+    await tick();
+    const end = store.eventsAfter(t.id, 0).find((e) => e.event.type === 'turn_end')!;
+    const same = await hub.fork(t.id, end.seq);
+    expect([same.model, same.effort]).toEqual(['big', 'low']);
+    const other = await hub.fork(t.id, end.seq, cursor.id);
+    expect([other.model, other.effort]).toEqual([null, null]);
+  });
+
+  test('model lists are cached per profile', async () => {
+    const { hub, work } = setup();
+    const a = await hub.models(work.id);
+    const b = await hub.models(work.id);
+    expect(a).toBe(b);
+    expect(a.map((m) => m.id)).toEqual(['big', 'small']);
   });
 });
