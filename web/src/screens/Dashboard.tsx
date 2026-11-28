@@ -1,94 +1,121 @@
 import { useMemo, useState } from 'react';
+import { ArrowUp, Check, ChevronRight, GitBranch, MoreHorizontal, Pencil, RotateCcw, Trash2 } from 'lucide-react';
 import type { PermissionMode, Thread } from '@agent-plane/shared';
 import { act, useStore } from '../store';
-import { Button, inputCls, MODE_LABEL, ProfileChip, StatusPill, timeAgo, TopBar, useProfile } from '../ui';
+import { Button, Header, Menu, MenuItem, MODE_LABEL, ProfileTag, selectCls, StatusLabel, timeAgo, useProfile } from '../ui';
 import { rpc } from '../ws';
-import { WorkspaceForm } from './Workspaces';
-
-const ORDER = { awaiting_approval: 0, error: 1, running: 2, idle: 3 } as const;
+import { sortThreads, WorkspaceForm } from './Workspaces';
 
 export function Dashboard({ id }: { id: string }) {
   const { workspaces, threads, go } = useStore();
   const ws = workspaces.find((w) => w.id === id);
   const [showSettled, setShowSettled] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const { active, settled } = useMemo(() => {
     const all = Object.values(threads).filter((t) => t.workspaceId === id);
     return {
-      active: all.filter((t) => !t.settledAt).sort((a, b) => ORDER[a.status] - ORDER[b.status] || b.updatedAt - a.updatedAt),
+      active: all.filter((t) => !t.settledAt).sort(sortThreads),
       settled: all.filter((t) => t.settledAt).sort((a, b) => b.settledAt! - a.settledAt!),
     };
   }, [threads, id]);
 
-  if (!ws) return <div className="p-6 text-muted">Workspace not found.</div>;
+  if (!ws) return <div className="p-6 text-[13px] text-muted-foreground">Workspace not found.</div>;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <TopBar title={ws.name} back={() => go({ name: 'home' })}
-        right={<Button kind="ghost" onClick={() => setEditing((v) => !v)}>Edit</Button>} />
+      <Header
+        title={ws.name}
+        subtitle={<span className="font-mono">{ws.cwd}</span>}
+        back={() => go({ name: 'home' })}
+        right={
+          <Menu trigger={(t) => <Button variant="ghost-muted" size="icon" aria-label="Workspace menu" onClick={t}><MoreHorizontal /></Button>}>
+            {(close) => (
+              <>
+                <MenuItem onClick={() => { close(); setEditing(true); }}><Pencil /> Edit workspace</MenuItem>
+                <MenuItem danger onClick={() => { close(); setConfirmDelete(true); }}><Trash2 /> Delete workspace</MenuItem>
+              </>
+            )}
+          </Menu>
+        }
+      />
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="gutter mx-auto flex w-full max-w-3xl flex-col gap-3 py-4">
+        <div className="gutter lane flex flex-col gap-4 py-3">
           {editing && <WorkspaceForm initial={ws} onDone={() => setEditing(false)} />}
-          {editing && (
-            <DeleteWorkspace id={ws.id} />
+          {confirmDelete && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-error/30 bg-error-surface px-3 py-2 text-[13px]">
+              <span className="flex-1 text-error">Delete this workspace and all of its threads?</span>
+              <Button variant="destructive" size="sm" onClick={async () => { await act(rpc('workspace.delete', { id })); go({ name: 'home' }); }}>Delete</Button>
+              <Button variant="ghost-muted" size="sm" onClick={() => setConfirmDelete(false)}>Cancel</Button>
+            </div>
           )}
-          <div className="font-mono text-xs text-muted">{ws.cwd}</div>
-          {active.length === 0 && <p className="py-6 text-center text-sm text-muted">No active threads. Start one below.</p>}
-          <div className="grid gap-2 sm:grid-cols-2">
-            {active.map((t) => <ThreadCard key={t.id} t={t} />)}
-          </div>
+
+          <Section label="Active" count={active.length}>
+            {active.length === 0
+              ? <div className="px-4 py-8 text-center text-[13px] text-muted-foreground">No active threads. Start one below.</div>
+              : active.map((t, i) => <ThreadRow key={t.id} t={t} first={i === 0} />)}
+          </Section>
+
           {settled.length > 0 && (
-            <button onClick={() => setShowSettled((v) => !v)} className="self-start pt-2 text-sm text-muted">
-              {showSettled ? '▾' : '▸'} Settled ({settled.length})
-            </button>
+            <div className="flex flex-col gap-2">
+              <button onClick={() => setShowSettled((v) => !v)} className="flex items-center gap-1 self-start text-xs text-muted-foreground hover:text-foreground">
+                <ChevronRight className={`size-3.5 transition-transform ${showSettled ? 'rotate-90' : ''}`} />
+                Settled <span className="tabular-nums">{settled.length}</span>
+              </button>
+              {showSettled && (
+                <div className="overflow-hidden rounded-xl border border-border bg-card opacity-80">
+                  {settled.map((t, i) => <ThreadRow key={t.id} t={t} first={i === 0} />)}
+                </div>
+              )}
+            </div>
           )}
-          {showSettled && <div className="grid gap-2 opacity-75 sm:grid-cols-2">{settled.map((t) => <ThreadCard key={t.id} t={t} />)}</div>}
         </div>
       </div>
-      <NewThread workspaceId={ws.id} defaultProfileId={ws.defaultProfileId} />
+      <NewTask workspaceId={ws.id} defaultProfileId={ws.defaultProfileId} />
     </div>
   );
 }
 
-function DeleteWorkspace({ id }: { id: string }) {
-  const go = useStore((s) => s.go);
-  const [confirm, setConfirm] = useState(false);
-  return confirm ? (
-    <div className="flex items-center gap-2 text-sm">
-      <span className="text-danger">Delete this workspace and all its threads?</span>
-      <Button kind="danger" onClick={async () => { await act(rpc('workspace.delete', { id })); go({ name: 'home' }); }}>Delete</Button>
-      <Button kind="ghost" onClick={() => setConfirm(false)}>Cancel</Button>
+function Section({ label, count, children }: { label: string; count: number; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center gap-1.5 px-1 text-xs text-muted-foreground">{label} <span className="tabular-nums">{count}</span></div>
+      <div className="overflow-hidden rounded-xl border border-border bg-card">{children}</div>
     </div>
-  ) : <Button kind="ghost" className="self-start text-danger" onClick={() => setConfirm(true)}>Delete workspace…</Button>;
+  );
 }
 
-function ThreadCard({ t }: { t: Thread }) {
+function ThreadRow({ t, first }: { t: Thread; first: boolean }) {
   const go = useStore((s) => s.go);
   const profile = useProfile(t.profileId);
   const parent = useStore((s) => (t.parentThreadId ? s.threads[t.parentThreadId] : undefined));
+  const needs = t.status === 'awaiting_approval';
   return (
-    <div className={`flex flex-col gap-2 rounded-xl border bg-panel p-3 ${t.status === 'awaiting_approval' ? 'border-warn' : 'border-line'}`}>
-      <button onClick={() => go({ name: 'thread', id: t.id })} className="flex min-w-0 flex-col gap-1.5 text-left">
-        <div className="flex items-center gap-2">
-          <StatusPill t={t} />
-          <span className="ml-auto text-xs text-muted tabular-nums">{timeAgo(t.updatedAt)}</span>
+    <div className={`group relative flex items-stretch ${first ? '' : 'border-t border-border'} ${needs ? 'bg-warning-surface' : ''}`}>
+      <button onClick={() => go({ name: 'thread', id: t.id })} className="flex min-w-0 flex-1 flex-col gap-1 px-4 py-3 text-left hover:bg-accent">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{t.title}</span>
+          <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">{timeAgo(t.updatedAt)}</span>
         </div>
-        <div className="line-clamp-2 font-medium">{t.title}</div>
-        {t.lastLine && <div className="line-clamp-2 text-sm text-muted">{t.lastLine}</div>}
+        {t.lastLine && <div className="line-clamp-1 text-xs text-muted-foreground">{t.lastLine}</div>}
+        <div className="flex min-w-0 items-center gap-3 pt-0.5">
+          <StatusLabel t={t} />
+          <ProfileTag profile={profile} />
+          {parent && <span className="inline-flex min-w-0 items-center gap-1 text-2xs text-muted-foreground"><GitBranch className="size-3 shrink-0" /><span className="truncate">{parent.title}</span></span>}
+        </div>
       </button>
-      <div className="flex flex-wrap items-center gap-1.5">
-        <ProfileChip profile={profile} />
-        {parent && <span className="min-w-0 flex-1 truncate text-xs text-muted">⑂ {parent.title}</span>}
-        <Button kind="ghost" className="ml-auto !px-2 !py-0.5 text-xs" onClick={() => act(rpc('thread.settle', { threadId: t.id, settled: !t.settledAt }))}>
-          {t.settledAt ? 'Unsettle' : 'Settle'}
+      <div className="flex items-center pr-2">
+        <Button variant="ghost-muted" size="sm" aria-label={t.settledAt ? 'Unsettle' : 'Settle'} title={t.settledAt ? 'Unsettle' : 'Settle'}
+          onClick={() => act(rpc('thread.settle', { threadId: t.id, settled: !t.settledAt }))}>
+          {t.settledAt ? <><RotateCcw className="!size-3.5" /><span className="hidden sm:inline">Unsettle</span></> : <><Check className="!size-3.5" /><span className="hidden sm:inline">Settle</span></>}
         </Button>
       </div>
     </div>
   );
 }
 
-function NewThread({ workspaceId, defaultProfileId }: { workspaceId: string; defaultProfileId: string | null }) {
+function NewTask({ workspaceId, defaultProfileId }: { workspaceId: string; defaultProfileId: string | null }) {
   const { profiles, caps, go } = useStore();
   const [profileId, setProfileId] = useState(defaultProfileId ?? profiles[0]?.id ?? '');
   const [text, setText] = useState('');
@@ -107,19 +134,23 @@ function NewThread({ workspaceId, defaultProfileId }: { workspaceId: string; def
   };
 
   return (
-    <div className="safe-bottom gutter border-t border-line bg-panel pt-2">
-      <div className="mx-auto flex max-w-3xl flex-col gap-2">
-        <textarea id="new-thread" rows={2} className={`${inputCls} resize-none`} placeholder="Start a new task…" value={text}
+    <div className="safe-bottom gutter pt-1">
+      <div className="lane rounded-2xl border border-input bg-card shadow-xs/5 focus-within:border-foreground/25">
+        <textarea id="new-task" rows={2} placeholder="Start a new task…" value={text}
           onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) start(); }} />
-        <div className="flex flex-wrap items-center gap-2">
-          <select id="new-thread-profile" aria-label="Profile" className="rounded-lg border border-line bg-panel px-2 py-1.5 text-sm" value={profileId} onChange={(e) => setProfileId(e.target.value)}>
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); start(); } }}
+          className="block max-h-48 w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-[max(16px,14px)] outline-none placeholder:text-muted-foreground/70 sm:text-[14px]"
+          style={{ fieldSizing: 'content' } as any} />
+        <div className="flex items-center gap-1 px-2 pb-2">
+          <select id="new-task-profile" aria-label="Profile" className={selectCls} value={profileId} onChange={(e) => setProfileId(e.target.value)}>
             {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
-          <select id="new-thread-mode" aria-label="Permissions" className="rounded-lg border border-line bg-panel px-2 py-1.5 text-sm" value={effectiveMode} onChange={(e) => setMode(e.target.value as PermissionMode)}>
+          <select id="new-task-mode" aria-label="Permissions" className={selectCls} value={effectiveMode} onChange={(e) => setMode(e.target.value as PermissionMode)}>
             {modes.map((m) => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}
           </select>
-          <Button kind="primary" className="ml-auto" onClick={start} disabled={busy || !text.trim() || !profileId}>Start</Button>
+          <Button variant="primary" size="icon" className="ml-auto !size-8 rounded-full" aria-label="Start task" onClick={start} disabled={busy || !text.trim() || !profileId}>
+            <ArrowUp />
+          </Button>
         </div>
       </div>
     </div>
