@@ -1,6 +1,7 @@
 // Local-only "Connect your phone" page: Tailscale status + pairing QR code.
 import { existsSync } from 'node:fs';
 import QRCode from 'qrcode';
+import { tunnelStatus } from './tunnel';
 
 const TS_CANDIDATES = ['tailscale', '/Applications/Tailscale.app/Contents/MacOS/Tailscale', '/opt/homebrew/bin/tailscale', '/usr/local/bin/tailscale'];
 
@@ -54,15 +55,23 @@ export function isLocal(ip: string | undefined, req: Request) {
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 
 export async function connectPage(port: number, token: string): Promise<Response> {
-  const ts = await tailscaleInfo(port);
-  const base = ts.installed && ts.running && ts.dns && ts.serving ? `https://${ts.dns}` : null;
+  // Prefer the Cloudflare tunnel's public hostname; fall back to Tailscale.
+  const tun = tunnelStatus();
+  const ts = tun.configured && tun.hostname ? null : await tailscaleInfo(port);
+  const base = tun.configured && tun.hostname ? `https://${tun.hostname}`
+    : ts && ts.installed && ts.running && ts.dns && ts.serving ? `https://${ts.dns}` : null;
   const pairUrl = base ? `${base}/pair?t=${token}` : null;
   const qr = pairUrl ? await QRCode.toString(pairUrl, { type: 'svg', margin: 1, color: { dark: '#111315', light: '#ffffff' } }) : '';
-  const bin = ts.installed ? ts.bin : 'tailscale';
+  const bin = ts?.installed ? ts.bin : 'tailscale';
   const cmd = `${bin.includes(' ') ? `"${bin}"` : bin} serve --bg ${port}`;
 
   let body: string;
-  if (!ts.installed) body = `<p>Install <b>Tailscale</b> on this Mac and on your phone, and sign in to the same account on both. Then reload this page.</p>`;
+  if (tun.configured && tun.hostname)
+    body = `<p>Scan with your phone's camera. It opens agent-plane at <code>${esc(tun.hostname)}</code> and keeps that phone signed in.${tun.running ? '' : ' <b>(Tunnel is starting…)</b>'}</p>
+      <div class="qr">${qr}</div>
+      <p class="muted">Or open on your phone:</p><pre>${esc(pairUrl!)}</pre>
+      <p class="muted">In the Android app, paste this link on first launch. In a browser, use "Add to Home Screen".</p>`;
+  else if (!ts || !ts.installed) body = `<p>Install <b>Tailscale</b> on this Mac and on your phone, and sign in to the same account on both. Then reload this page.</p>`;
   else if (!ts.running) body = `<p>Tailscale is installed but not connected. Open Tailscale and sign in, then reload this page.</p>`;
   else if (!ts.serving)
     body = `<p>Tailscale is connected as <code>${esc(ts.dns ?? '?')}</code>. Turn on private HTTPS for agent-plane by running this once in Terminal:</p>
