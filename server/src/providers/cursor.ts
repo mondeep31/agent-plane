@@ -1,7 +1,7 @@
 // Cursor via `cursor-agent -p --output-format stream-json`, one process per turn, resumed by chat id.
 // Headless Cursor has no interactive approvals: read_only (no --force) or full_access (--force).
 import type { Profile } from '@agent-plane/shared';
-import { profileEnv, truncate, type ProviderAdapter, type ProviderSession, type StartOpts } from './types';
+import { attachmentNote, profileEnv, truncate, type ProviderAdapter, type ProviderSession, type StartOpts } from './types';
 
 function describeToolCall(tc: any): { name: string; input: string } {
   const key = tc && Object.keys(tc)[0];
@@ -36,8 +36,9 @@ export const cursorAdapter: ProviderAdapter = {
     const bin = o.profile.command || 'cursor-agent';
 
     return {
-      async send(text) {
+      async send(text, atts) {
         if (proc) throw new Error('A turn is already running');
+        text = text + attachmentNote(atts);
         o.cb.emit({ type: 'turn_start' });
         const args = [bin, '-p', '--output-format', 'stream-json'];
         if (mode === 'full_access') args.push('--force');

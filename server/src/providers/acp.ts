@@ -3,7 +3,8 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import type { Profile } from '@agent-plane/shared';
 import { JsonRpcPeer } from './jsonrpc';
-import { asText, profileEnv, truncate, type ProviderAdapter, type ProviderSession, type StartOpts } from './types';
+import { acpContentDiff } from './diff';
+import { asText, attachmentNote, isImage, profileEnv, truncate, type ProviderAdapter, type ProviderSession, type StartOpts } from './types';
 
 function splitCommand(cmd: string): string[] {
   return (cmd.match(/"[^"]*"|'[^']*'|\S+/g) ?? []).map((s) => s.replace(/^["']|["']$/g, ''));
@@ -50,7 +51,10 @@ export const acpAdapter: ProviderAdapter = {
           return;
         case 'tool_call':
           msgN++;
-          o.cb.emit({ type: 'tool_call', id: u.toolCallId, name: u.title ?? u.kind ?? 'tool', input: truncate(u.rawInput ? JSON.stringify(u.rawInput, null, 2) : '') });
+          o.cb.emit({ type: 'tool_call', id: u.toolCallId, name: u.title ?? u.kind ?? 'tool', input: truncate(u.rawInput ? JSON.stringify(u.rawInput, null, 2) : ''), diff: acpContentDiff(u.content) });
+          return;
+        case 'usage_update':
+          if (typeof u.used === 'number') o.cb.setUsage({ used: u.used, max: u.size ?? null, costUsd: u.cost?.amount ?? null, model: null });
           return;
         case 'tool_call_update':
           if (u.status === 'completed' || u.status === 'failed') {
@@ -91,9 +95,12 @@ export const acpAdapter: ProviderAdapter = {
     peer.onExit = (code, tail) => o.cb.emit({ type: 'error', message: `Agent exited (${code}) ${tail.slice(-300)}` });
 
     return {
-      async send(text) {
+      async send(text, atts) {
         o.cb.emit({ type: 'turn_start' });
-        peer.request('session/prompt', { sessionId, prompt: [{ type: 'text', text }] }).then(
+        const canImage = !!init?.agentCapabilities?.promptCapabilities?.image;
+        const prompt: any[] = [{ type: 'text', text: text + attachmentNote(atts, (a) => canImage && isImage(a)) }];
+        if (canImage) for (const a of atts ?? []) if (isImage(a)) prompt.push({ type: 'image', mimeType: a.mime, data: (await readFile(a.path)).toString('base64') });
+        peer.request('session/prompt', { sessionId, prompt }).then(
           (r: any) => { msgN++; o.cb.emit({ type: 'turn_end', reason: r?.stopReason }); },
           (e: Error) => { o.cb.emit({ type: 'error', message: e.message }); o.cb.emit({ type: 'turn_end', reason: 'error' }); },
         );
