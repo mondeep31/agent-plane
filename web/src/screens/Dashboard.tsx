@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react';
 import { ArrowUp, Check, ChevronRight, GitBranch, MoreHorizontal, Pencil, RotateCcw, Trash2 } from 'lucide-react';
 import type { PermissionMode, Thread } from '@agent-plane/shared';
+import { AttachButton, AttachmentChips, useAttachments } from '../attach';
 import { act, useStore } from '../store';
 import { Button, Header, Menu, MenuItem, MODE_LABEL, ProfileTag, selectCls, StatusLabel, timeAgo, useProfile } from '../ui';
+import { ContextMeter } from '../usage';
 import { rpc } from '../ws';
 import { sortThreads, WorkspaceForm } from './Workspaces';
 
@@ -102,6 +104,7 @@ function ThreadRow({ t, first }: { t: Thread; first: boolean }) {
         <div className="flex min-w-0 items-center gap-3 pt-0.5">
           <StatusLabel t={t} />
           <ProfileTag profile={profile} />
+          {t.usage?.max ? <ContextMeter usage={t.usage} compact /> : null}
           {parent && <span className="inline-flex min-w-0 items-center gap-1 text-2xs text-muted-foreground"><GitBranch className="size-3 shrink-0" /><span className="truncate">{parent.title}</span></span>}
         </div>
       </button>
@@ -124,31 +127,35 @@ function NewTask({ workspaceId, defaultProfileId }: { workspaceId: string; defau
   const modes = (profile && caps[profile.provider]?.modes) || [];
   const [mode, setMode] = useState<PermissionMode | ''>('');
   const effectiveMode = mode && modes.includes(mode) ? mode : modes[0];
+  const att = useAttachments();
+  const ready = (text.trim() || att.items.length) && !att.busy && !!profileId;
 
   const start = async () => {
-    if (!text.trim() || !profileId) return;
+    if (!ready) return;
     setBusy(true);
-    const t = await act(rpc('thread.create', { workspaceId, profileId, text: text.trim(), permissionMode: effectiveMode }));
+    const t = await act(rpc('thread.create', { workspaceId, profileId, text: text.trim(), attachments: att.items, permissionMode: effectiveMode }));
     setBusy(false);
-    if (t) { setText(''); go({ name: 'thread', id: t.id }); }
+    if (t) { setText(''); att.clear(); go({ name: 'thread', id: t.id }); }
   };
 
   return (
     <div className="safe-bottom gutter pt-1">
-      <div className="lane rounded-2xl border border-input bg-card shadow-xs/5 focus-within:border-foreground/25">
+      <div className="lane rounded-2xl border border-input bg-card shadow-xs/5 focus-within:border-foreground/25" onDrop={att.onDrop} onDragOver={(e) => e.preventDefault()}>
+        {(att.items.length > 0 || att.busy) && <div className="px-3 pt-3"><AttachmentChips items={att.items} busy={att.busy} onRemove={att.remove} /></div>}
         <textarea id="new-task" rows={2} placeholder="Start a new task…" value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => setText(e.target.value)} onPaste={att.onPaste}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); start(); } }}
           className="block max-h-48 w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-[max(16px,14px)] outline-none placeholder:text-muted-foreground/70 sm:text-[14px]"
           style={{ fieldSizing: 'content' } as any} />
         <div className="flex items-center gap-1 px-2 pb-2">
+          <AttachButton onFiles={att.add} />
           <select id="new-task-profile" aria-label="Profile" className={selectCls} value={profileId} onChange={(e) => setProfileId(e.target.value)}>
             {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
           <select id="new-task-mode" aria-label="Permissions" className={selectCls} value={effectiveMode} onChange={(e) => setMode(e.target.value as PermissionMode)}>
             {modes.map((m) => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}
           </select>
-          <Button variant="primary" size="icon" className="ml-auto !size-8 rounded-full" aria-label="Start task" onClick={start} disabled={busy || !text.trim() || !profileId}>
+          <Button variant="primary" size="icon" className="ml-auto !size-8 rounded-full" aria-label="Start task" onClick={start} disabled={busy || !ready}>
             <ArrowUp />
           </Button>
         </div>
