@@ -116,6 +116,30 @@ export function Header({ title, subtitle, back, right, children }: { title: Reac
   );
 }
 
+/** Thin breadcrumb bar, like T3's "forq / New thread". */
+export function TopBar({ crumbs, back, right }: { crumbs: { icon?: ReactNode; label: ReactNode; onClick?: () => void }[]; back?: () => void; right?: ReactNode }) {
+  return (
+    <header className="safe-top sticky top-0 z-10 bg-background/85 backdrop-blur-md">
+      <div className="gutter flex h-11 items-center gap-2">
+        {back && <Button variant="ghost-muted" size="icon" onClick={back} aria-label="Back" className="!size-7 -ml-1.5 md:hidden"><ChevronLeft className="!size-4" /></Button>}
+        <nav aria-label="Breadcrumb" className="flex min-w-0 flex-1 items-center gap-2 text-[13px]">
+          {crumbs.map((c, i) => {
+            const last = i === crumbs.length - 1;
+            const inner = <>{c.icon}<span className="truncate">{c.label}</span></>;
+            return (
+              <span key={i} className={`flex min-w-0 items-center gap-2 ${last ? 'text-foreground' : 'text-muted-foreground'}`}>
+                {i > 0 && <span className="text-faint">/</span>}
+                {c.onClick ? <button onClick={c.onClick} className="flex min-w-0 items-center gap-1.5 hover:text-foreground">{inner}</button> : <span className="flex min-w-0 items-center gap-1.5">{inner}</span>}
+              </span>
+            );
+          })}
+        </nav>
+        {right}
+      </div>
+    </header>
+  );
+}
+
 export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return (
     <label className="flex flex-col gap-1.5">
