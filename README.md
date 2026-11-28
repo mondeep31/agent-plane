@@ -1,0 +1,95 @@
+# agent-plane
+
+Run Claude Code, Codex, Cursor and any ACP agent on your always-on Mac, across **multiple accounts**, and drive them from your phone.
+
+- **Profiles:** one per logged-in account (e.g. Claude work-1, Claude work-2, Claude personal, Codex, Cursor). Each runs with its own `CLAUDE_CONFIG_DIR` / `CODEX_HOME`, so accounts never mix.
+- **Workspaces:** named project folders. Each has a dashboard of agent threads, with the ones that need you sorted to the top.
+- **Branch from here:** fork any thread at any finished turn. Same profile uses the provider's native fork (Claude, Codex). A different profile or provider gets a transcript handoff.
+- **Settle:** mark a thread done and it drops off the dashboard. Sending it a new message brings it back.
+- **Approvals from your phone:** Allow, Allow for session, or Deny tool calls.
+- **Lossless reconnect:** every event is stored with a sequence number. The phone resumes where it left off, and agents keep running while it's offline.
+
+Each profile is your own logged-in CLI, run locally through the official binary or SDK. agent-plane never reads, pools or proxies credentials.
+
+## How it works
+
+```
+phone (PWA) ──HTTPS via Tailscale──┐
+Mac webview / browser ─────────────┤
+                                   ▼
+                      agent-plane server (Bun, 127.0.0.1:4477)
+                      ├─ SQLite: profiles, workspaces, threads, event log
+                      ├─ claude  → @anthropic-ai/claude-agent-sdk   (CLAUDE_CONFIG_DIR per profile)
+                      ├─ codex   → `codex app-server` JSON-RPC      (CODEX_HOME per profile)
+                      ├─ cursor  → `cursor-agent -p --output-format stream-json`
+                      └─ acp     → any Agent Client Protocol agent over stdio
+```
+
+| Path | What |
+|---|---|
+| `shared/protocol.ts` | Wire types shared by server and web |
+| `server/src/hub.ts` | Live sessions, event persistence and fan-out, fork/settle |
+| `server/src/providers/*` | One adapter per agent type, plus `handoff.ts` for transcript forks |
+| `web/` | React + Tailwind PWA (one UI for Mac and phone) |
+| `mac/` | Tauri v2 menu-bar app that runs the server as a sidecar |
+
+## Run it
+
+Needs [Bun](https://bun.sh) ≥ 1.3 and whichever agent CLIs you use (`claude`, `codex`, `cursor-agent`, …) already logged in.
+
+```sh
+bun install
+bun run build        # builds the web UI
+bun run start        # serves on http://127.0.0.1:4477
+```
+
+The server prints a one-time pairing link for this browser. Open **Profiles → Detect on this Mac** to add your accounts, then create a workspace.
+
+Development, with hot reload on :5177 proxying to the server:
+
+```sh
+bun run dev
+```
+
+### Mac app
+
+```sh
+bun run mac:build    # → mac/src-tauri/target/release/bundle/{macos,dmg}
+```
+
+The menu-bar app starts the server, restarts it if it crashes, and has **Open**, **Connect phone…**, **Start at login** and **Quit**. It has no Dock icon.
+
+### Phone
+
+1. Install Tailscale on the Mac and the phone, signed in to the same account.
+2. On the Mac, open **Connect phone…** (or `http://127.0.0.1:4477/connect`) and run the `tailscale serve` command it shows, once.
+3. Scan the QR code. On the phone, use "Add to Home Screen".
+
+agent-plane only listens on `127.0.0.1`. Tailscale gives it private HTTPS on your tailnet, and nothing is exposed to the internet. One token pairs each device (`--rotate-token` revokes all of them).
+
+### Multiple Claude accounts
+
+Log each account in once with its own config dir:
+
+```sh
+CLAUDE_CONFIG_DIR=~/.claude-work claude     # then /login
+```
+
+Then add a profile with `CLAUDE_CONFIG_DIR=~/.claude-work`. **Check login** on the Profiles screen shows which account each profile is using. Codex works the same way with `CODEX_HOME=~/.codex-work codex login`.
+
+## Permission modes
+
+| Mode | Claude | Codex | Cursor | ACP |
+|---|---|---|---|---|
+| Ask first | ✓ | ✓ | n/a | ✓ |
+| Auto-edit | ✓ | ✓ | n/a | n/a |
+| Full access | ✓ | ✓ | ✓ (`--force`) | ✓ |
+| Read only | ✓ (plan) | ✓ (read-only sandbox) | ✓ | n/a |
+
+Cursor's headless mode can't ask for approvals, so it only offers Full access or Read only.
+
+## Tests
+
+```sh
+bun test server
+```
