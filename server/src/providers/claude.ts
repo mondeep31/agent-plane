@@ -248,7 +248,12 @@ export const claudeAdapter: ProviderAdapter = {
       ]);
       const account = [info.email, info.organization, info.subscriptionType].filter(Boolean).join(' · ');
       if (account) return { ok: true, account };
-      if (info.apiKeySource && info.apiKeySource !== 'none') return { ok: true, account: `API key (${info.apiKeySource})` };
+      if (info.apiKeySource && info.apiKeySource !== 'none') {
+        // Show which endpoint, never the key itself.
+        let host = '';
+        try { const base = profileEnv(profile).ANTHROPIC_BASE_URL; if (base) host = ` · ${new URL(base).host}`; } catch {}
+        return { ok: true, account: `API key${host}` };
+      }
       if (info.apiProvider && info.apiProvider !== 'firstParty') return { ok: true, account: info.apiProvider };
       return { ok: false, error: 'Not logged in. Run: CLAUDE_CONFIG_DIR=<dir> claude  then /login' };
     } catch (e: any) {

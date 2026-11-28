@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import type { AgentEvent, ApprovalDecision, Attachment, ContextUsage, PermissionMode, Profile, ProfileUsage, ProviderCaps, ProviderKind } from '@agent-plane/shared';
 
@@ -85,6 +85,27 @@ export function resolveBin(defaultName: string, override?: string | null): strin
  * into another; the profile then sets exactly what it needs. HOME is never overridden so macOS
  * keychain lookups keep working.
  */
+const expandHome = (v: string) => (v.startsWith('~') ? homedir() + v.slice(1) : v);
+
+/**
+ * Parse a shell-style env file (`KEY=value`, `export KEY='value'`, comments) without executing it.
+ * Lets a profile reuse an existing file such as ~/.claude-third/env so secrets stay in one place.
+ */
+export function parseEnvFile(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const m = line.match(/^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$/);
+    if (!m) continue;
+    let v = m[2].trim();
+    if ((v.startsWith("'") && v.endsWith("'")) || (v.startsWith('"') && v.endsWith('"'))) v = v.slice(1, -1);
+    else v = v.replace(/\s+#.*$/, '');
+    out[m[1]] = v;
+  }
+  return out;
+}
+
 export function profileEnv(profile: Profile): Record<string, string | undefined> {
   const env: Record<string, string | undefined> = {};
   for (const [k, v] of Object.entries(process.env)) {
@@ -96,9 +117,19 @@ export function profileEnv(profile: Profile): Record<string, string | undefined>
   if (!env.USER || !env.LOGNAME) {
     try { const u = userInfo().username; env.USER ??= u; env.LOGNAME ??= u; } catch {}
   }
-  for (const [k, v] of Object.entries(profile.env ?? {})) {
+  let own: Record<string, string> = { ...(profile.env ?? {}) };
+  if (own.ENV_FILE) {
+    const file = expandHome(own.ENV_FILE);
+    let text: string;
+    try { text = readFileSync(file, 'utf8'); } catch { throw new Error(`Can't read ENV_FILE ${own.ENV_FILE}. Check the path in this profile.`); }
+    const fromFile = parseEnvFile(text);
+    if (Object.values(fromFile).some((v) => v.includes('PASTE_'))) throw new Error(`${own.ENV_FILE} still has placeholder values. Fill it in first.`);
+    const { ENV_FILE: _, ...direct } = own;
+    own = { ...fromFile, ...direct }; // values set directly on the profile win
+  }
+  for (const [k, v] of Object.entries(own)) {
     if (k === 'HOME') continue; // keep macOS keychain lookups working
-    env[k] = v.startsWith('~') ? homedir() + v.slice(1) : v;
+    env[k] = expandHome(v);
   }
   return env;
 }

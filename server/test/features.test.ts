@@ -112,3 +112,35 @@ describe('binary resolution', () => {
     }
   });
 });
+
+describe('env files', () => {
+  test('parses shell-style env files without running them', async () => {
+    const { parseEnvFile } = await import('../src/providers/types');
+    expect(parseEnvFile(`# comment\nexport A='x y'\nB="q"\nC=plain # trailing\n\nnot a line\n$(rm -rf /)=1`)).toEqual({ A: 'x y', B: 'q', C: 'plain' });
+  });
+  test('ENV_FILE values apply; profile values win; account vars from the server never leak', async () => {
+    const { profileEnv } = await import('../src/providers/types');
+    const f = `/tmp/ap-envfile-${process.pid}`;
+    await Bun.write(f, "export ANTHROPIC_API_KEY='from-file'\nexport ANTHROPIC_BASE_URL='https://a.example'\n");
+    process.env.ANTHROPIC_API_KEY = 'server-shell';
+    try {
+      const env = profileEnv({ id: 'p', name: 'x', provider: 'claude', env: { ENV_FILE: f, ANTHROPIC_BASE_URL: 'https://override.example' }, command: null, color: '' });
+      expect(env.ANTHROPIC_API_KEY).toBe('from-file');
+      expect(env.ANTHROPIC_BASE_URL).toBe('https://override.example');
+      expect(env.ENV_FILE).toBeUndefined();
+      const plain = profileEnv({ id: 'p', name: 'x', provider: 'claude', env: {}, command: null, color: '' });
+      expect(plain.ANTHROPIC_API_KEY).toBeUndefined();
+    } finally {
+      delete process.env.ANTHROPIC_API_KEY;
+      await Bun.file(f).delete();
+    }
+  });
+  test('placeholder env files are refused', async () => {
+    const { profileEnv } = await import('../src/providers/types');
+    const f = `/tmp/ap-envfile-ph-${process.pid}`;
+    await Bun.write(f, "ANTHROPIC_API_KEY='PASTE_KEY_HERE'\n");
+    try {
+      expect(() => profileEnv({ id: 'p', name: 'x', provider: 'claude', env: { ENV_FILE: f }, command: null, color: '' })).toThrow(/placeholder/);
+    } finally { await Bun.file(f).delete(); }
+  });
+});

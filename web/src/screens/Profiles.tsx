@@ -7,7 +7,7 @@ import { LimitBars } from '../usage';
 import { rpc } from '../ws';
 
 const ENV_HINT: Record<ProviderKind, string> = {
-  claude: 'CLAUDE_CONFIG_DIR=~/.claude-work  (leave empty for your default login)',
+  claude: 'CLAUDE_CONFIG_DIR=~/.claude-work for a separate login. For an API key or custom endpoint, add ENV_FILE=~/.claude-work/env (a file with ANTHROPIC_API_KEY / ANTHROPIC_BASE_URL) so the key stays out of agent-plane.',
   codex: 'CODEX_HOME=~/.codex-work  (leave empty for ~/.codex)',
   cursor: 'CURSOR_API_KEY=…  (optional; otherwise uses `cursor-agent login`)',
   acp: 'Any env vars the agent needs, one per line',

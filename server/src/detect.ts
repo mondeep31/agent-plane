@@ -28,6 +28,8 @@ export function detectProfiles(existing: Profile[]): Omit<Profile, 'id'>[] {
       if (!statSync(dir).isDirectory()) continue;
       // Default dir: leave CLAUDE_CONFIG_DIR unset so the CLI uses its normal keychain entry.
       const env: Record<string, string> = name === '.claude' ? {} : { CLAUDE_CONFIG_DIR: `~/${name}` };
+      // An API-key/endpoint setup kept beside the config (like a `claude3` shell helper) is used as-is.
+      if (existsSync(join(dir, 'env'))) env.ENV_FILE = `~/${name}/env`;
       add({ name: name === '.claude' ? 'Claude' : `Claude ${name.replace('.claude-', '')}`, provider: 'claude', env, command: null });
     }
   }
