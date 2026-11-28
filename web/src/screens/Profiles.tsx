@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Check, Plus, ScanSearch, X } from 'lucide-react';
+import { Check, Gauge, Plus, ScanSearch, X } from 'lucide-react';
 import type { Profile, ProviderKind } from '@agent-plane/shared';
 import { act, useStore } from '../store';
 import { Button, Field, Header, inputCls, PROVIDER_LABEL } from '../ui';
+import { LimitBars } from '../usage';
 import { rpc } from '../ws';
 
 const ENV_HINT: Record<ProviderKind, string> = {
@@ -18,7 +19,15 @@ type Draft = Omit<Profile, 'id'> & { id?: string };
 type Probe = { ok: boolean; account?: string; error?: string } | 'loading';
 
 export function Profiles() {
-  const { profiles, go } = useStore();
+  const { profiles, limits, go } = useStore();
+  const [limitsLoading, setLimitsLoading] = useState<Record<string, boolean>>({});
+  const refreshLimits = async (id: string) => {
+    setLimitsLoading((m) => ({ ...m, [id]: true }));
+    const r = await act(rpc('profile.limits', { id }));
+    setLimitsLoading((m) => ({ ...m, [id]: false }));
+    if (r === null) useStore.getState().notify('This agent does not report plan limits.');
+    else if (r && !r.windows.length) useStore.getState().notify('No plan limits for this account (API key or unlimited plan).');
+  };
   const [editing, setEditing] = useState<Draft | null>(null);
   const [suggested, setSuggested] = useState<Omit<Profile, 'id'>[] | null>(null);
   const [probes, setProbes] = useState<Record<string, Probe>>({});
@@ -79,13 +88,21 @@ export function Profiles() {
                         <span className="shrink-0 rounded border border-border px-1.5 text-2xs text-muted-foreground">{PROVIDER_LABEL[p.provider]}</span>
                       </div>
                       {(env || p.command) && <div className="truncate font-mono text-2xs text-muted-foreground">{env} {p.command}</div>}
+                      {limits[p.id]?.windows.length ? (
+                        <div className="mt-2 max-w-sm"><LimitBars usage={limits[p.id]} /></div>
+                      ) : null}
                       {pr && (
                         <div className={`flex items-center gap-1 text-2xs ${pr === 'loading' ? 'shimmer' : pr.ok ? 'text-success' : 'text-error'}`}>
                           {pr === 'loading' ? 'Checking login…' : pr.ok ? <><Check className="size-3" />{pr.account ?? 'Ready'}</> : <><X className="size-3" />{pr.error}</>}
                         </div>
                       )}
                     </div>
-                    <div className="flex shrink-0 gap-1">
+                    <div className="flex shrink-0 flex-wrap justify-end gap-1">
+                      {(p.provider === 'claude' || p.provider === 'codex') && (
+                        <Button variant="ghost-muted" size="sm" onClick={() => refreshLimits(p.id)} disabled={limitsLoading[p.id]}>
+                          <Gauge className="!size-3.5" />{limitsLoading[p.id] ? 'Checking…' : 'Usage'}
+                        </Button>
+                      )}
                       <Button variant="ghost-muted" size="sm" onClick={() => probe(p.id)}>Check login</Button>
                       <Button variant="ghost-muted" size="sm" onClick={() => setEditing(p)}>Edit</Button>
                     </div>
