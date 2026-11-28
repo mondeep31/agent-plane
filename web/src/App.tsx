@@ -45,7 +45,7 @@ export default function App() {
       <Launcher />
       {toast && (
         <div className="pointer-events-none fixed inset-x-0 bottom-0 z-50 flex justify-center px-4" style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 96px)' }}>
-          <div role="status" className="max-w-md rounded-lg border border-border bg-popover px-3 py-2 text-[13px] shadow-lg shadow-black/10">{toast}</div>
+          <div role="status" className="max-w-md pop-in rounded-lg border border-border bg-popover px-3 py-2 text-[13px] shadow-float">{toast}</div>
         </div>
       )}
     </div>

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, CornerLeftUp, Folder, FolderGit2, FolderPlus, Github, Link2, Loader2, Plus } from 'lucide-react';
 import type { Workspace } from '@agent-plane/shared';
 import { act, useStore } from './store';
+import { Kbd } from './ui';
 import { rpc } from './ws';
 
 type Step = 'projects' | 'sources' | 'new' | 'git' | 'github' | 'folder';
@@ -31,9 +32,6 @@ export function Monogram({ name }: { name: string }) {
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 const MOD = isMac ? '⌘' : 'Ctrl ';
 
-function Kbd({ children }: { children: React.ReactNode }) {
-  return <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded border border-border bg-muted px-1 font-sans text-[10px] text-muted-foreground">{children}</kbd>;
-}
 
 export function Launcher() {
   const { workspaces, threads, route, go, profiles } = useStore();
@@ -151,8 +149,8 @@ export function Launcher() {
   } as Record<string, string>;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 px-3 pt-[12vh] backdrop-blur-[2px]" onPointerDown={(e) => { if (e.target === e.currentTarget) close(); }}>
-      <div role="dialog" aria-label="Open or add a workspace" className="flex max-h-[70vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-border bg-popover shadow-2xl shadow-black/40">
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 px-3 pt-[12vh] backdrop-blur-[3px]" onPointerDown={(e) => { if (e.target === e.currentTarget) close(); }}>
+      <div role="dialog" aria-label="Open or add a workspace" className="flex max-h-[70vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-border bg-popover shadow-float pop-in">
         <div className="flex items-center gap-2 px-4">
           <button type="button" aria-label="Back" onClick={back} className="text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" /></button>
           <input ref={input} id="launcher-input" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKeyDown} placeholder={placeholder}
@@ -175,7 +173,7 @@ export function Launcher() {
             </div>
           ) : (
             <>
-              <div className="px-2 pt-3 pb-1 text-2xs font-medium text-muted-foreground">
+              <div className="px-2 pt-3 pb-1 text-2xs font-medium text-faint">
                 {step === 'projects' ? 'Workspaces' : step === 'sources' ? 'Add a workspace from' : browse?.path}
               </div>
               {rows.length === 0 && <div className="px-2 py-4 text-[13px] text-muted-foreground">Nothing matches.</div>}

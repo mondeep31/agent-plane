@@ -135,7 +135,7 @@ export function AgentPicker({ value, onChange, side = 'top', crossProfileNote }:
 
       {open && (
         <div role="dialog" aria-label="Choose agent and model"
-          className={`absolute left-0 z-40 flex max-h-[min(480px,72vh)] w-[min(640px,calc(100vw-24px))] flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-2xl shadow-black/25 ${side === 'top' ? 'bottom-full mb-2' : 'top-full mt-2'} max-sm:fixed max-sm:inset-x-3 max-sm:top-auto max-sm:bottom-24 max-sm:mb-0 max-sm:w-auto`}>
+          className={`absolute left-0 z-40 flex max-h-[min(480px,72vh)] w-[min(640px,calc(100vw-24px))] flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-float pop-in ${side === 'top' ? 'bottom-full mb-2' : 'top-full mt-2'} max-sm:fixed max-sm:inset-x-3 max-sm:top-auto max-sm:bottom-24 max-sm:mb-0 max-sm:w-auto`}>
           <div className="flex min-h-0 flex-1">
             {/* Agent accounts: one logo per profile, like T3's provider rail */}
             <div className="flex w-12 shrink-0 flex-col items-center gap-1 overflow-y-auto border-r border-border py-1.5" role="tablist" aria-label="Agent account" aria-orientation="vertical">
