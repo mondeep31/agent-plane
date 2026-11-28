@@ -1,8 +1,9 @@
 // Codex via `codex app-server` (JSON-RPC over stdio). One app-server per profile (CODEX_HOME),
 // shared by all threads of that profile; notifications are routed by threadId.
-import type { ApprovalDecision, PermissionMode, Profile } from '@agent-plane/shared';
+import type { ApprovalDecision, LimitWindow, PermissionMode, Profile } from '@agent-plane/shared';
+import { codexChangesDiff } from './diff';
 import { JsonRpcPeer } from './jsonrpc';
-import { profileEnv, truncate, type ProviderAdapter, type ProviderSession, type StartOpts } from './types';
+import { attachmentNote, isImage, profileEnv, truncate, type ProviderAdapter, type ProviderSession, type StartOpts } from './types';
 
 const MODES: Record<PermissionMode, { approvalPolicy: string; sandbox: string }> = {
   supervised: { approvalPolicy: 'untrusted', sandbox: 'workspace-write' },
@@ -10,6 +11,25 @@ const MODES: Record<PermissionMode, { approvalPolicy: string; sandbox: string }>
   full_access: { approvalPolicy: 'never', sandbox: 'danger-full-access' },
   read_only: { approvalPolicy: 'on-request', sandbox: 'read-only' },
 };
+
+function windowLabel(mins: number | null | undefined, fallback: string) {
+  if (!mins) return fallback;
+  if (mins % 10080 === 0) return mins === 10080 ? 'Weekly' : `${mins / 10080}-week`;
+  if (mins % 1440 === 0) return `${mins / 1440}-day`;
+  if (mins % 60 === 0) return `${mins / 60}-hour`;
+  return `${mins}-min`;
+}
+
+/** RateLimitSnapshot → windows. Codex sends usedPercent 0–100 and resetsAt in epoch seconds. */
+export function codexWindows(snap: any): LimitWindow[] {
+  const out: LimitWindow[] = [];
+  for (const [key, fallback] of [['primary', 'Primary'], ['secondary', 'Secondary']] as const) {
+    const w = snap?.[key];
+    if (w && typeof w.usedPercent === 'number')
+      out.push({ label: windowLabel(w.windowDurationMins, fallback), usedPercent: Math.round(w.usedPercent), resetsAt: w.resetsAt ? w.resetsAt * 1000 : null });
+  }
+  return out;
+}
 
 type ThreadRoute = {
   onNotify: (method: string, params: any) => void;
@@ -25,6 +45,11 @@ class CodexServer {
     const bin = profile.command || 'codex';
     this.peer = JsonRpcPeer.spawn([bin, 'app-server'], { env: profileEnv(profile) });
     this.peer.onNotify = (method, params) => {
+      if (method === 'account/rateLimits/updated') {
+        const windows = codexWindows(params?.rateLimits);
+        if (windows.length) for (const r of this.routes.values()) r.onNotify(method, { windows, plan: params?.rateLimits?.planType ?? null });
+        return;
+      }
       const tid = params?.threadId ?? params?.thread?.id;
       if (tid) this.routes.get(tid)?.onNotify(method, params);
     };
@@ -90,11 +115,18 @@ export const codexAdapter: ProviderAdapter = {
             o.cb.emit({ type: 'turn_end', reason: p.turn.status, ref: p.turn.id });
             return;
           case 'item/agentMessage/delta': o.cb.emit({ type: 'text_delta', id: p.itemId, text: p.delta }); return;
+          case 'thread/tokenUsage/updated': {
+            const u = p.tokenUsage;
+            // `last` is the most recent request: its input is what currently sits in the context window.
+            if (u) o.cb.setUsage({ used: (u.last?.inputTokens ?? 0) + (u.last?.outputTokens ?? 0), max: u.modelContextWindow ?? null, model: null });
+            return;
+          }
+          case 'account/rateLimits/updated': o.cb.setLimits({ windows: p.windows, plan: p.plan }); return;
           case 'item/started': {
             const it = p.item;
             if (it.type === 'commandExecution') o.cb.emit({ type: 'tool_call', id: it.id, name: 'shell', input: it.command });
             else if (it.type === 'fileChange')
-              o.cb.emit({ type: 'tool_call', id: it.id, name: 'edit', input: truncate(it.changes.map((c: any) => `${c.path}\n${c.diff}`).join('\n')) });
+              o.cb.emit({ type: 'tool_call', id: it.id, name: 'edit', input: it.changes.map((c: any) => c.path).join(', '), diff: codexChangesDiff(it.changes) });
             else if (it.type === 'mcpToolCall') o.cb.emit({ type: 'tool_call', id: it.id, name: `${it.server}.${it.tool}`, input: truncate(JSON.stringify(it.arguments, null, 2)) });
             else if (it.type === 'webSearch') o.cb.emit({ type: 'tool_call', id: it.id, name: 'web_search', input: it.query ?? '' });
             return;
@@ -138,9 +170,11 @@ export const codexAdapter: ProviderAdapter = {
     });
 
     return {
-      async send(text) {
+      async send(text, atts) {
         o.cb.emit({ type: 'turn_start' });
-        await srv.peer.request('turn/start', { threadId, input: [{ type: 'text', text, text_elements: [] }], approvalPolicy: MODES[mode].approvalPolicy });
+        const input: any[] = [{ type: 'text', text: text + attachmentNote(atts, isImage), text_elements: [] }];
+        for (const a of atts ?? []) if (isImage(a)) input.push({ type: 'localImage', path: a.path });
+        await srv.peer.request('turn/start', { threadId, input, approvalPolicy: MODES[mode].approvalPolicy });
       },
       async interrupt() {
         if (currentTurn) await srv.peer.request('turn/interrupt', { threadId, turnId: currentTurn });
@@ -152,6 +186,16 @@ export const codexAdapter: ProviderAdapter = {
         void lastCompletedTurn;
       },
     };
+  },
+
+  async limits(profile) {
+    try {
+      const srv = await serverFor(profile);
+      const r: any = await srv.peer.request('account/rateLimits/read', { excludeResetCreditDetails: true });
+      return { plan: r?.rateLimits?.planType ?? null, windows: codexWindows(r?.rateLimits) };
+    } catch {
+      return null;
+    }
   },
 
   async probe(profile) {
