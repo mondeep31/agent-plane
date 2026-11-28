@@ -15,7 +15,7 @@ Run Claude Code, Codex, Cursor and any ACP agent on your always-on Mac, across *
 - **Search:** find any thread by title or message text, including settled ones.
 - **Approvals from your phone:** Allow, Allow for session, or Deny tool calls.
 - **Restart-safe:** if the Mac app restarts mid-turn, the thread is marked interrupted and any pending approval is closed, so nothing hangs.
-- **Push notifications:** your phone buzzes when an agent needs approval (Allow / Deny right in the notification on Android and desktop), finishes a long task, fails, or an account nears its plan limit. Turn them on per device in Settings. Needs HTTPS (your Tailscale address); on iPhone, add agent-plane to the Home Screen first.
+- **Push notifications:** your phone buzzes when an agent needs approval (Allow / Deny right in the notification on Android and desktop), finishes a long task, fails, or an account nears its plan limit. Turn them on per device in Settings. Needs HTTPS (your tunnel hostname); on iPhone, add agent-plane to the Home Screen first.
 - **Lossless reconnect:** every event is stored with a sequence number. The phone resumes where it left off, and agents keep running while it's offline.
 
 Each profile is your own logged-in CLI, run locally through the official binary or SDK. agent-plane never reads, pools or proxies credentials.
@@ -23,7 +23,7 @@ Each profile is your own logged-in CLI, run locally through the official binary 
 ## How it works
 
 ```
-phone (PWA) ──HTTPS via Tailscale──┐
+phone (app) ──HTTPS via Cloudflare─┐
 Mac webview / browser ─────────────┤
                                    ▼
                       agent-plane server (Bun, 127.0.0.1:4477)
@@ -68,13 +68,35 @@ bun run mac:build    # → mac/src-tauri/target/release/bundle/{macos,dmg}
 
 The menu-bar app starts the server, restarts it if it crashes, and has **Open**, **Connect phone…**, **Start at login** and **Quit**. It has no Dock icon.
 
-### Phone
+### Phone (Cloudflare Tunnel + Android app)
 
-1. Install Tailscale on the Mac and the phone, signed in to the same account.
-2. On the Mac, open **Connect phone…** (or `http://127.0.0.1:4477/connect`) and run the `tailscale serve` command it shows, once.
-3. Scan the QR code. On the phone, use "Add to Home Screen".
+agent-plane only listens on `127.0.0.1`. A Cloudflare named tunnel publishes it on your own hostname, and the server starts and restarts `cloudflared` whenever `~/.agent-plane/cloudflared/config.yml` exists:
 
-agent-plane only listens on `127.0.0.1`. Tailscale gives it private HTTPS on your tailnet, and nothing is exposed to the internet. One token pairs each device (`--rotate-token` revokes all of them).
+```sh
+brew install cloudflared
+cloudflared tunnel login                       # once, pick your domain
+cloudflared tunnel create agent-plane
+cloudflared tunnel route dns agent-plane control.example.com
+mv ~/.cloudflared/<tunnel-id>.json ~/.agent-plane/cloudflared/
+```
+
+```yaml
+# ~/.agent-plane/cloudflared/config.yml
+tunnel: <tunnel-id>
+credentials-file: /Users/you/.agent-plane/cloudflared/<tunnel-id>.json
+ingress:
+  - hostname: control.example.com
+    service: http://127.0.0.1:4477
+  - service: http_status:404
+```
+
+Two locks protect the public hostname:
+- **Cloudflare Access** in front of it (an email one-time-code login). Once `access_team_domain` and `access_aud` are set in the kv table, the server also checks the `Cf-Access-Jwt-Assertion` on every tunnel request and refuses anything without a valid one.
+- **The pairing token.** Each device pairs once (`--rotate-token` revokes all of them). The `/connect` page stays local-only, even through the tunnel.
+
+**Android app:** `bun run android:apk` builds `android-app/android/app/build/outputs/apk/debug/app-debug.apk` (needs JDK 21 and the Android SDK). On first launch, paste the pairing link from **Connect phone…**. To pair again, clear the app's data.
+
+Tailscale still works as a fallback: without a tunnel config, **Connect phone…** shows the `tailscale serve` steps.
 
 ### Multiple Claude accounts
 
