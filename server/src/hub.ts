@@ -1,5 +1,5 @@
 // Thread manager: owns live provider sessions, persists every event, fans out to subscribers.
-import type { AgentEvent, ApprovalDecision, Attachment, PermissionMode, ProfileUsage, ProviderKind, StoredEvent, Thread } from '@agent-plane/shared';
+import type { AgentEvent, ApprovalDecision, Attachment, ModelOption, PermissionMode, ProfileUsage, ProviderKind, StoredEvent, Thread } from '@agent-plane/shared';
 import type { Store } from './db';
 import { acpAdapter } from './providers/acp';
 import { claudeAdapter } from './providers/claude';
@@ -93,7 +93,7 @@ export class Hub {
       const adapter = this.adaptersMap[profile.provider];
       const approvals = new Map<string, (d: ApprovalDecision) => void>();
       const session = await adapter.start({
-        profile, cwd: ws.cwd, mode: t.permissionMode, resumeId: fork ? null : t.providerSessionId, fork,
+        profile, cwd: ws.cwd, mode: t.permissionMode, model: t.model, effort: t.effort, resumeId: fork ? null : t.providerSessionId, fork,
         cb: {
           emit: (e) => this.emit(threadId, e),
           setSessionId: (sid) => {
@@ -152,13 +152,13 @@ export class Hub {
   }
 
   // ---- commands ----
-  async create(workspaceId: string, profileId: string, text: string, mode?: PermissionMode, attachments?: Attachment[]): Promise<Thread> {
+  async create(workspaceId: string, profileId: string, text: string, mode?: PermissionMode, attachments?: Attachment[], model: string | null = null, effort: string | null = null): Promise<Thread> {
     const profile = this.store.getProfile(profileId);
     if (!profile) throw new Error('profile not found');
     const caps = this.adaptersMap[profile.provider].caps;
     const permissionMode = mode && caps.modes.includes(mode) ? mode : caps.modes[0];
     const t = this.store.insertThread({
-      workspaceId, profileId, title: titleFrom(text || attachments?.[0]?.name || ''), providerSessionId: null, parentThreadId: null, forkPointSeq: null, permissionMode,
+      workspaceId, profileId, title: titleFrom(text || attachments?.[0]?.name || ''), providerSessionId: null, parentThreadId: null, forkPointSeq: null, permissionMode, model, effort,
     });
     this.pushThread(t);
     this.send(t.id, text, attachments).catch(() => {});
@@ -200,6 +200,35 @@ export class Hub {
     r(decision);
   }
 
+  private modelCache = new Map<string, { at: number; list: ModelOption[] }>();
+
+  /** Models for a profile, cached for 10 minutes (listing spawns the agent). */
+  async models(profileId: string, refresh = false): Promise<ModelOption[]> {
+    const profile = this.store.getProfile(profileId);
+    if (!profile) throw new Error('profile not found');
+    const hit = this.modelCache.get(profileId);
+    if (hit && !refresh && Date.now() - hit.at < 10 * 60_000) return hit.list;
+    const list = (await this.adaptersMap[profile.provider].models?.(profile)) ?? [];
+    this.modelCache.set(profileId, { at: Date.now(), list });
+    return list;
+  }
+
+  /** Switch model/effort for a thread. A live session switches in place; otherwise it applies when the session starts. */
+  async setModel(threadId: string, model: string | null, effort: string | null) {
+    const t = this.store.getThread(threadId);
+    if (!t) throw new Error('thread not found');
+    if (t.model === model && t.effort === effort) return;
+    this.pushThread(this.store.updateThread(threadId, { model, effort }));
+    const live = this.live.get(threadId);
+    if (live) {
+      if (live.session.setModel) await live.session.setModel(model, effort);
+      else await this.closeSession(threadId); // restart with the new model on the next message
+    }
+    const name = model ? (this.modelCache.get(t.profileId)?.list.find((m) => m.id === model)?.name ?? model) : 'default model';
+    const label = [name, effort].filter(Boolean).join(' · ');
+    this.emit(threadId, { type: 'info', message: `Switched to ${label}` });
+  }
+
   async setMode(threadId: string, mode: PermissionMode) {
     const t = this.store.getThread(threadId);
     if (!t) throw new Error('thread not found');
@@ -236,6 +265,8 @@ export class Hub {
       workspaceId: src.workspaceId, profileId: targetProfile.id, title: `${src.title} ⑂`, providerSessionId: null,
       parentThreadId: src.id, forkPointSeq: atSeq,
       permissionMode: adapter.caps.modes.includes(src.permissionMode) ? src.permissionMode : adapter.caps.modes[0],
+      // Same account keeps the model; another account starts on its own default.
+      ...(targetProfile.id === src.profileId ? { model: src.model, effort: src.effort } : {}),
     });
     this.store.copyEvents(src.id, t.id, anchor && native ? anchor.seq : atSeq);
     this.emit(t.id, { type: 'info', message: native ? `Branched from "${src.title}" (native fork)` : `Branched from "${src.title}" (transcript handoff)` });

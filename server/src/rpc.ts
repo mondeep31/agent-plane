@@ -47,7 +47,9 @@ export function makeHandlers(store: Store, hub: Hub): Handlers {
       return {};
     },
 
-    'thread.create': (p) => hub.create(p.workspaceId, p.profileId, p.text, p.permissionMode, checkAttachments(p.attachments)),
+    'thread.create': (p) => hub.create(p.workspaceId, p.profileId, p.text, p.permissionMode, checkAttachments(p.attachments), p.model ?? null, p.effort ?? null),
+    'thread.setModel': async (p) => { await hub.setModel(p.threadId, p.model, p.effort); return {}; },
+    'profile.models': ({ id, refresh }) => hub.models(id, refresh),
     'thread.send': async (p) => { await hub.send(p.threadId, p.text, checkAttachments(p.attachments)); return {}; },
     'thread.interrupt': async (p) => { await hub.interrupt(p.threadId); return {}; },
     'thread.respond': (p) => { hub.respond(p.threadId, p.approvalId, p.decision); return {}; },
