@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Eye, Loader2, RefreshCw, Search, ShieldOff } from 'lucide-react';
 import type { ModelOption, PermissionMode, Profile } from '@agent-plane/shared';
+import { ProviderLogo } from './logos';
 import { useStore } from './store';
 import { MODE_LABEL } from './ui';
 import { rpc } from './ws';
@@ -123,7 +124,7 @@ export function AgentPicker({ value, onChange, side = 'top', crossProfileNote }:
       <button type="button" onClick={() => setOpen((v) => !v)} aria-haspopup="dialog" aria-expanded={open}
         title={`${current?.name ?? ''} · ${chipModel}${value.effort ? ` · ${effortLabel(value.effort)}` : ''} · ${MODE_LABEL[value.mode]}`}
         className={`flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-xs hover:bg-accent ${open ? 'bg-accent text-foreground' : 'text-muted-foreground hover:text-foreground'}`}>
-        {current && <span className="size-1.5 shrink-0 rounded-full" style={{ background: current.color }} />}
+        {current && <ProviderLogo provider={current.provider} className="size-3.5" />}
         <span className="hidden max-w-28 truncate sm:inline">{current?.name}</span>
         <span className="hidden text-muted-foreground/50 sm:inline">·</span>
         <span className="truncate text-foreground/90">{chipModel}</span>
@@ -134,24 +135,29 @@ export function AgentPicker({ value, onChange, side = 'top', crossProfileNote }:
 
       {open && (
         <div role="dialog" aria-label="Choose agent and model"
-          className={`absolute left-0 z-40 flex max-h-[min(480px,72vh)] w-[min(600px,calc(100vw-24px))] flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-2xl shadow-black/25 ${side === 'top' ? 'bottom-full mb-2' : 'top-full mt-2'} max-sm:fixed max-sm:inset-x-3 max-sm:top-auto max-sm:bottom-24 max-sm:mb-0 max-sm:w-auto`}>
-          {/* Agent accounts */}
-          <div className="flex gap-1 overflow-x-auto border-b border-border p-1.5" role="tablist" aria-label="Agent account">
-            {profiles.map((p) => (
-              <button key={p.id} type="button" role="tab" aria-selected={tab === p.id} onClick={() => { setTab(p.id); setQ(''); }}
-                className={`flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-xs ${tab === p.id ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground'}`}>
-                <span className="size-1.5 rounded-full" style={{ background: p.color }} />
-                {p.name}
-                {p.id === value.profileId && <Check className="size-3 opacity-70" />}
-              </button>
-            ))}
-          </div>
-
+          className={`absolute left-0 z-40 flex max-h-[min(480px,72vh)] w-[min(640px,calc(100vw-24px))] flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-2xl shadow-black/25 ${side === 'top' ? 'bottom-full mb-2' : 'top-full mt-2'} max-sm:fixed max-sm:inset-x-3 max-sm:top-auto max-sm:bottom-24 max-sm:mb-0 max-sm:w-auto`}>
           <div className="flex min-h-0 flex-1">
+            {/* Agent accounts: one logo per profile, like T3's provider rail */}
+            <div className="flex w-12 shrink-0 flex-col items-center gap-1 overflow-y-auto border-r border-border py-1.5" role="tablist" aria-label="Agent account" aria-orientation="vertical">
+              {profiles.map((p) => (
+                <button key={p.id} type="button" role="tab" aria-selected={tab === p.id} aria-label={p.name} title={p.name}
+                  onClick={() => { setTab(p.id); setQ(''); }}
+                  className={`relative flex size-9 shrink-0 items-center justify-center rounded-lg ${tab === p.id ? 'bg-accent' : 'opacity-60 hover:bg-accent hover:opacity-100'}`}>
+                  <ProviderLogo provider={p.provider} className="size-[18px]" />
+                  {/* Same-provider accounts are told apart by their profile colour. */}
+                  <span className="absolute right-1 bottom-1 size-1.5 rounded-full ring-2 ring-popover" style={{ background: p.color }} />
+                </button>
+              ))}
+            </div>
             <div className="flex min-w-0 flex-1 flex-col">
+              <div className="flex h-9 shrink-0 items-center gap-2 px-3 text-xs">
+                {tabProfile && <ProviderLogo provider={tabProfile.provider} className="size-3.5" />}
+                <span className="font-medium">{tabProfile?.name}</span>
+                {tab === value.profileId && <span className="text-2xs text-muted-foreground">current</span>}
+              </div>
               <div className="flex items-center gap-2 border-b border-border px-3">
                 <Search className="size-3.5 shrink-0 text-muted-foreground" />
-                <input ref={search} id="model-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search ${tabProfile?.name ?? ''} models…`}
+                <input ref={search} id="model-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search models…" aria-label={`Search ${tabProfile?.name ?? ''} models`}
                   onKeyDown={(e) => {
                     if (e.key !== 'Enter') return;
                     e.preventDefault();
