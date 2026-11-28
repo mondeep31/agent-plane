@@ -1,17 +1,18 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowUp, Check, ChevronRight, CircleAlert, FilePen, GitBranch, Globe, Loader2, MoreHorizontal,
-  Pencil, RotateCcw, ShieldAlert, Square, SquareTerminal, Trash2, Wrench, X,
+  Check, ChevronRight, CircleAlert, FilePen, GitBranch, Globe, Loader2, MoreHorizontal,
+  Pencil, RotateCcw, ShieldAlert, SquareTerminal, Trash2, Wrench, X,
 } from 'lucide-react';
 import type { Attachment, StoredEvent, Thread } from '@agent-plane/shared';
-import { AttachButton, AttachmentChips, SentAttachments, useAttachments } from '../attach';
+import { SentAttachments, useAttachments } from '../attach';
+import { Composer } from '../composer';
+import { Monogram } from '../launcher';
 import { DiffStat, DiffView } from '../diff';
 import { ProviderLogo } from '../logos';
 import { Markdown } from '../markdown';
-import { AgentPicker, type AgentChoice } from '../models';
+import { type AgentChoice } from '../models';
 import { act, subscribe, unsubscribe, useStore } from '../store';
-import { Button, Header, Menu, MenuItem, MenuLabel, StatusGlyph, StatusLabel, useProfile } from '../ui';
-import { ContextMeter } from '../usage';
+import { Button, Menu, MenuItem, MenuLabel, StatusGlyph, TopBar } from '../ui';
 import { rpc } from '../ws';
 
 type Item =
@@ -67,11 +68,10 @@ function blocks(items: Item[]): Block[] {
 }
 
 export function ThreadView({ id }: { id: string }) {
-  const { go, caps } = useStore();
+  const { go } = useStore();
   const t = useStore((s) => s.threads[id]);
   const ws = useStore((s) => (t ? s.workspaces.find((w) => w.id === t.workspaceId) : undefined));
   const events = useStore((s) => s.events[id]) ?? EMPTY;
-  const profile = useProfile(t?.profileId);
   const parent = useStore((s) => (t?.parentThreadId ? s.threads[t.parentThreadId] : undefined));
   const list = useMemo(() => blocks(fold(events)), [events]);
   const scroller = useRef<HTMLDivElement>(null);
@@ -99,7 +99,6 @@ export function ThreadView({ id }: { id: string }) {
   }, [list, focusSeq]);
 
   if (!t) return <div className="p-6 text-[13px] text-muted-foreground">Thread not found.</div>;
-  const note = profile && caps[profile.provider]?.note;
 
   const changeAgent = async (v: AgentChoice) => {
     if (v.profileId === t.profileId) {
@@ -121,26 +120,26 @@ export function ThreadView({ id }: { id: string }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <Header
+      <TopBar
         back={() => go({ name: 'workspace', id: t.workspaceId })}
-        title={renaming ? (
-          <form onSubmit={(e) => { e.preventDefault(); const v = new FormData(e.currentTarget).get('title') as string; if (v?.trim()) act(rpc('thread.rename', { threadId: id, title: v.trim() })); setRenaming(false); }}>
-            <input id="thread-title" name="title" autoFocus defaultValue={t.title} onBlur={() => setRenaming(false)}
-              className="h-7 w-full rounded-md border border-input bg-popover px-2 text-[13px] outline-none" />
-          </form>
-        ) : t.title}
-        subtitle={<span className="inline-flex min-w-0 items-center gap-1.5">
-          <button className="hover:text-foreground" onClick={() => go({ name: 'workspace', id: t.workspaceId })}>{ws?.name}</button>
-          {profile && <><span className="text-faint">·</span><ProviderLogo provider={profile.provider} className="size-3" /><span className="truncate">{profile.name}</span></>}
-          {parent && <><span className="text-faint">·</span><button className="inline-flex min-w-0 items-center gap-1 hover:text-foreground" onClick={() => go({ name: 'thread', id: parent.id })}><GitBranch className="size-3 shrink-0" /><span className="truncate">{parent.title}</span></button></>}
-        </span>}
+        crumbs={[
+          { icon: ws ? <Monogram name={ws.name} /> : undefined, label: ws?.name ?? '', onClick: () => go({ name: 'workspace', id: t.workspaceId }) },
+          ...(parent ? [{ icon: <GitBranch className="size-3.5 text-faint" />, label: parent.title, onClick: () => go({ name: 'thread', id: parent.id }) }] : []),
+          {
+            label: renaming ? (
+              <form onSubmit={(e) => { e.preventDefault(); const v = new FormData(e.currentTarget).get('title') as string; if (v?.trim()) act(rpc('thread.rename', { threadId: id, title: v.trim() })); setRenaming(false); }}>
+                <input id="thread-title" name="title" autoFocus defaultValue={t.title} onBlur={() => setRenaming(false)}
+                  className="h-7 w-72 max-w-full rounded-md border border-input bg-popover px-2 text-[13px] outline-none" />
+              </form>
+            ) : t.title,
+          },
+        ]}
         right={
-          <div className="flex items-center gap-1">
-            <span className="hidden sm:inline-flex"><StatusLabel t={t} /></span>
-            <Button variant="ghost" size="sm" className="hidden sm:inline-flex" onClick={() => act(rpc('thread.settle', { threadId: id, settled: !t.settledAt }))}>
+          <div className="flex items-center gap-0.5">
+            <Button variant="ghost-muted" size="sm" className="hidden sm:inline-flex" onClick={() => act(rpc('thread.settle', { threadId: id, settled: !t.settledAt }))}>
               {t.settledAt ? <><RotateCcw className="!size-3.5" />Unsettle</> : <><Check className="!size-3.5" />Settle</>}
             </Button>
-            <Menu trigger={(tg) => <Button variant="ghost-muted" size="icon" aria-label="Thread menu" onClick={tg}><MoreHorizontal /></Button>}>
+            <Menu trigger={(tg) => <Button variant="ghost-muted" size="icon" className="!size-7" aria-label="Thread menu" onClick={tg}><MoreHorizontal className="!size-4" /></Button>}>
               {(close) => (
                 <>
                   <MenuItem onClick={() => { close(); act(rpc('thread.settle', { threadId: id, settled: !t.settledAt })); }}>
@@ -166,17 +165,14 @@ export function ThreadView({ id }: { id: string }) {
 
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto"
         onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }}>
-        <div className="gutter lane flex flex-col gap-5 py-6">
+        <div className="gutter mx-auto flex w-full max-w-[44rem] flex-col gap-5 py-8">
           {list.map((b, i) => b.kind === 'work'
             ? <WorkGroup key={`w${b.tools[0].seq}`} tools={b.tools} />
             : <div key={`${b.item.kind}${b.item.seq}-${i}`} data-seq={b.item.seq} className="flex flex-col"><ItemView it={b.item} threadId={id} /></div>)}
         </div>
       </div>
 
-      <Composer threadId={id} busy={busy} thread={t} note={note}
-        footer={<AgentPicker value={{ profileId: t.profileId, model: t.model, effort: t.effort, mode: t.permissionMode }}
-          onChange={(v) => changeAgent(v)} crossProfileNote="Picking a model here continues this chat as a branch on {name}." />}
-      />
+      <ReplyBox threadId={id} busy={busy} thread={t} onChoice={changeAgent} />
     </div>
   );
 }
@@ -364,12 +360,12 @@ function WorkingPill({ thread }: { thread: Thread }) {
   );
 }
 
-function Composer({ threadId, busy, footer, note, thread }: { threadId: string; busy: boolean; footer: React.ReactNode; note?: string; thread: Thread }) {
+function ReplyBox({ threadId, busy, thread, onChoice }: { threadId: string; busy: boolean; thread: Thread; onChoice: (v: AgentChoice) => void }) {
   const key = `draft:${threadId}`;
   const [text, setText] = useState(() => { try { return localStorage.getItem(key) ?? ''; } catch { return ''; } });
   const att = useAttachments();
   useEffect(() => { try { text ? localStorage.setItem(key, text) : localStorage.removeItem(key); } catch {} }, [key, text]);
-  const canSend = (text.trim() || att.items.length) && !att.busy;
+  const canSend = !!(text.trim() || att.items.length) && !att.busy;
   const send = async () => {
     if (!canSend) return;
     const v = text.trim();
@@ -380,32 +376,15 @@ function Composer({ threadId, busy, footer, note, thread }: { threadId: string; 
   };
   return (
     <div className="safe-bottom gutter pt-1">
-      <div className="lane">
-        {busy && <WorkingPill thread={thread} />}
-        {note && <div className="px-2 pb-1.5 text-2xs text-muted-foreground">{note}</div>}
-        <div className="rounded-2xl border border-input bg-card transition-colors focus-within:border-foreground/25" onDrop={att.onDrop} onDragOver={(e) => e.preventDefault()}>
-          {(att.items.length > 0 || att.busy) && <div className="px-3 pt-3"><AttachmentChips items={att.items} busy={att.busy} onRemove={att.remove} /></div>}
-          <textarea id="composer" rows={1} placeholder={busy ? 'Send a follow-up…' : 'Reply…'} value={text}
-            onChange={(e) => setText(e.target.value)} onPaste={att.onPaste}
-            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); send(); } }}
-            className="block max-h-48 min-h-[44px] w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-[16px] outline-none placeholder:text-muted-foreground/70 sm:text-[14px]"
-            style={{ fieldSizing: 'content' } as any} />
-          <div className="flex items-center gap-1 px-2 pb-2">
-            <AttachButton onFiles={att.add} />
-            {footer}
-            <span className="ml-auto" />
-            <ContextMeter usage={thread.usage} />
-            {busy && !canSend ? (
-              <Button variant="outline" size="icon" className="!size-8 rounded-full" aria-label="Stop" onClick={() => act(rpc('thread.interrupt', { threadId }))}>
-                <Square className="!size-3 fill-current" />
-              </Button>
-            ) : (
-              <Button variant="primary" size="icon" className="!size-8 rounded-full" aria-label="Send" onClick={send} disabled={!canSend}>
-                <ArrowUp />
-              </Button>
-            )}
-          </div>
-        </div>
+      <div className="mx-auto w-full max-w-[44rem]">
+        <Composer id="composer" value={text} onText={setText} rows={1}
+          placeholder={busy ? 'Send a follow-up…' : 'Reply…'}
+          onSubmit={send} canSubmit={canSend} busy={busy} onStop={() => act(rpc('thread.interrupt', { threadId }))}
+          att={att} usage={thread.usage}
+          choice={{ profileId: thread.profileId, model: thread.model, effort: thread.effort, mode: thread.permissionMode }}
+          onChoice={onChoice}
+          crossProfileNote="Picking a model here continues this chat as a branch on {name}."
+          above={busy ? <WorkingPill thread={thread} /> : null} />
       </div>
     </div>
   );
