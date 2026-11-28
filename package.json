@@ -5,7 +5,8 @@
   "workspaces": [
     "server",
     "web",
-    "shared"
+    "shared",
+    "android-app"
   ],
   "scripts": {
     "dev": "bun run --cwd server dev & bun run --cwd web dev",
@@ -15,7 +16,8 @@
     "typecheck": "tsc -p server --noEmit && tsc -p web --noEmit",
     "build:mac-sidecar": "bun run --cwd web build && bun build server/src/index.ts --compile --minify --target=bun-darwin-arm64 --outfile mac/src-tauri/binaries/agent-plane-server-aarch64-apple-darwin",
     "mac:dev": "bun run build:mac-sidecar && cd mac && tauri dev",
-    "mac:build": "cd mac && tauri build"
+    "mac:build": "cd mac && tauri build",
+    "android:apk": "bun run --cwd android-app build:apk"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2",

@@ -1,0 +1,15 @@
+{
+  "appId": "dev.agentplane.app",
+  "appName": "agent-plane",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#000000"
+  },
+  "server": {
+    "androidScheme": "https",
+    "allowNavigation": [
+      "*"
+    ]
+  }
+}

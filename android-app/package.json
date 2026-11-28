@@ -1,0 +1,20 @@
+{
+  "name": "@agent-plane/android",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "sync": "bun run --cwd ../web build && cap sync android",
+    "build:apk": "bun run sync && cd android && ./gradlew assembleDebug",
+    "build:release": "bun run sync && cd android && ./gradlew assembleRelease"
+  },
+  "dependencies": {
+    "@capacitor/android": "7.6.11",
+    "@capacitor/app": "7.1.2",
+    "@capacitor/core": "7.6.11",
+    "@capacitor/preferences": "7.0.4",
+    "@capacitor/status-bar": "7.0.6"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "7.6.11"
+  }
+}
