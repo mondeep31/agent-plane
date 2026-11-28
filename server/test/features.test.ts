@@ -1,0 +1,98 @@
+import { describe, expect, test } from 'bun:test';
+import { openDb } from '../src/db';
+import { Hub } from '../src/hub';
+import { claudeToolDiff, codexChangesDiff, acpContentDiff } from '../src/providers/diff';
+import { codexWindows } from '../src/providers/codex';
+import { attachmentNote } from '../src/providers/types';
+
+function seed() {
+  const store = openDb(':memory:');
+  const p = store.upsertProfile({ name: 'W', provider: 'claude', env: {}, command: null, color: '' });
+  const w = store.upsertWorkspace({ name: 'P', cwd: '/tmp', defaultProfileId: p.id });
+  const mk = (title: string) => store.insertThread({ workspaceId: w.id, profileId: p.id, title, providerSessionId: null, parentThreadId: null, forkPointSeq: null, permissionMode: 'supervised' });
+  return { store, p, w, mk };
+}
+
+describe('diffs', () => {
+  test('Claude Edit becomes a unified diff', () => {
+    const d = claudeToolDiff('Edit', { file_path: 'a.ts', old_string: 'const x = 1;\n', new_string: 'const x = 2;\n' })!;
+    expect(d).toContain('--- a.ts');
+    expect(d).toContain('-const x = 1;');
+    expect(d).toContain('+const x = 2;');
+  });
+  test('Claude Write is an all-add diff', () => {
+    expect(claudeToolDiff('Write', { file_path: 'n.md', content: 'hi\n' })).toContain('+hi');
+  });
+  test('non-edit tools have no diff', () => {
+    expect(claudeToolDiff('Bash', { command: 'ls' })).toBeUndefined();
+  });
+  test('Codex hunks get file headers', () => {
+    const d = codexChangesDiff([{ path: 'x.py', kind: { type: 'update' }, diff: '@@ -1 +1 @@\n-a\n+b' }]);
+    expect(d.startsWith('--- a/x.py\n+++ b/x.py')).toBe(true);
+  });
+  test('ACP diff content', () => {
+    expect(acpContentDiff([{ type: 'diff', path: 'f', oldText: 'a\n', newText: 'b\n' }])).toContain('+b');
+    expect(acpContentDiff([{ type: 'content' }])).toBeUndefined();
+  });
+});
+
+describe('search', () => {
+  test('matches titles and message text, not JSON keys', () => {
+    const { store, mk } = seed();
+    const a = mk('Fix login bug');
+    const b = mk('Other');
+    store.appendEvent(b.id, { type: 'user', text: 'The webhook retries are broken' });
+    store.appendEvent(b.id, { type: 'tool_call', id: 't', name: 'Bash', input: 'webhook' });
+    expect(store.search('login').map((h) => h.threadId)).toEqual([a.id]);
+    const hits = store.search('WEBHOOK');
+    expect(hits).toHaveLength(1);
+    expect(hits[0].seq).not.toBeNull();
+    expect(hits[0].snippet).toContain('webhook retries');
+    expect(store.search('type')).toHaveLength(0); // JSON key, not content
+  });
+  test('LIKE wildcards are escaped', () => {
+    const { store, mk } = seed();
+    mk('100% done');
+    mk('plain');
+    expect(store.search('%')).toHaveLength(1);
+  });
+});
+
+describe('usage', () => {
+  test('thread usage persists without bumping updatedAt', () => {
+    const { store, mk } = seed();
+    const t = mk('t');
+    const before = store.getThread(t.id)!.updatedAt;
+    store.setThreadUsage(t.id, { used: 1000, max: 200000, updatedAt: 1 });
+    const after = store.getThread(t.id)!;
+    expect(after.usage?.used).toBe(1000);
+    expect(after.updatedAt).toBe(before);
+  });
+  test('live limit events merge by window label', () => {
+    const { store, p } = seed();
+    const hub = new Hub(store);
+    hub.recordLimits(p.id, { windows: [{ label: '5-hour', usedPercent: 10, resetsAt: null }, { label: 'Weekly', usedPercent: 40, resetsAt: null }], plan: 'max' });
+    hub.recordLimits(p.id, { windows: [{ label: '5-hour', usedPercent: 25, resetsAt: null }] });
+    const u = store.getLimits()[p.id];
+    expect(u.plan).toBe('max');
+    expect(u.windows.find((w) => w.label === '5-hour')!.usedPercent).toBe(25);
+    expect(u.windows.find((w) => w.label === 'Weekly')!.usedPercent).toBe(40);
+  });
+  test('Codex windows: labels from duration, seconds → ms', () => {
+    const w = codexWindows({ primary: { usedPercent: 12.4, windowDurationMins: 300, resetsAt: 100 }, secondary: { usedPercent: 50, windowDurationMins: 10080, resetsAt: null } });
+    expect(w).toEqual([{ label: '5-hour', usedPercent: 12, resetsAt: 100000 }, { label: 'Weekly', usedPercent: 50, resetsAt: null }]);
+  });
+});
+
+describe('attachments', () => {
+  test('note lists only non-inlined files', () => {
+    const atts = [
+      { id: '1', name: 'a.png', mime: 'image/png', size: 1, path: '/u/1/a.png' },
+      { id: '2', name: 'log.txt', mime: 'text/plain', size: 2, path: '/u/2/log.txt' },
+    ];
+    const note = attachmentNote(atts, (a) => a.mime.startsWith('image/'));
+    expect(note).toContain('/u/2/log.txt');
+    expect(note).not.toContain('a.png');
+    expect(attachmentNote(undefined)).toBe('');
+  });
+});
