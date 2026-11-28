@@ -21,10 +21,10 @@ const initials = (name: string) => {
 const TINTS = ['#22c55e', '#ec4899', '#ef4444', '#3b82f6', '#a855f7', '#eab308', '#14b8a6', '#f97316'];
 const tintFor = (s: string) => TINTS[[...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % TINTS.length];
 
-export function Monogram({ name }: { name: string }) {
+export function Monogram({ name, small }: { name: string; small?: boolean }) {
   const c = tintFor(name);
   return (
-    <span className="flex size-5 shrink-0 items-center justify-center rounded-[5px] font-mono text-[9px] font-bold tracking-tight"
+    <span className={`flex shrink-0 items-center justify-center rounded-[4px] font-mono font-bold tracking-tight ${small ? 'size-4 text-[8px]' : 'size-5 text-[9px]'}`}
       style={{ color: c, background: `color-mix(in srgb, ${c} 14%, transparent)` }}>{initials(name)}</span>
   );
 }

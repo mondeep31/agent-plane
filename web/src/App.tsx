@@ -31,7 +31,7 @@ export default function App() {
 
   return (
     <div className="flex h-full">
-      <aside className="hidden w-64 shrink-0 border-r border-border bg-sidebar md:block">
+      <aside className="hidden w-[272px] shrink-0 border-r border-border bg-background md:block">
         <Sidebar />
       </aside>
       <main className="relative flex min-w-0 flex-1 flex-col">
