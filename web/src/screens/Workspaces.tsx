@@ -1,82 +1,129 @@
-import { useState } from 'react';
-import type { Workspace } from '@agent-plane/shared';
+import { useMemo, useState } from 'react';
+import { ChevronRight, Folder, FolderOpen, Plus, Settings2, CornerLeftUp } from 'lucide-react';
+import type { Thread, Workspace } from '@agent-plane/shared';
 import { act, useStore } from '../store';
-import { Button, Field, inputCls, TopBar } from '../ui';
+import { Button, Field, Header, inputCls, StatusDot, timeAgo } from '../ui';
 import { rpc } from '../ws';
 
-function useCounts() {
+const ORDER = { awaiting_approval: 0, error: 1, running: 2, idle: 3 } as const;
+export const sortThreads = (a: Thread, b: Thread) => ORDER[a.status] - ORDER[b.status] || b.updatedAt - a.updatedAt;
+
+function useActiveByWorkspace() {
   const threads = useStore((s) => s.threads);
-  const counts: Record<string, { active: number; attention: number }> = {};
-  for (const t of Object.values(threads)) {
-    if (t.settledAt) continue;
-    const c = (counts[t.workspaceId] ??= { active: 0, attention: 0 });
-    c.active++;
-    if (t.status === 'awaiting_approval' || t.status === 'error') c.attention++;
-  }
-  return counts;
+  return useMemo(() => {
+    const m: Record<string, Thread[]> = {};
+    for (const t of Object.values(threads)) if (!t.settledAt) (m[t.workspaceId] ??= []).push(t);
+    for (const k in m) m[k].sort(sortThreads);
+    return m;
+  }, [threads]);
 }
 
-/** Desktop sidebar. */
+/** Desktop sidebar: workspaces with their active threads nested, T3-style. */
 export function Sidebar() {
   const { workspaces, route, go } = useStore();
-  const counts = useCounts();
   const threads = useStore((s) => s.threads);
-  const activeWs = route.name === 'workspace' ? route.id : route.name === 'thread' ? threads[route.id]?.workspaceId : null;
+  const byWs = useActiveByWorkspace();
+  const activeThread = route.name === 'thread' ? route.id : null;
+  const activeWs = route.name === 'workspace' ? route.id : activeThread ? threads[activeThread]?.workspaceId : null;
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+
   return (
     <nav className="safe-top flex h-full flex-col">
-      <button onClick={() => go({ name: 'home' })} className="flex h-12 items-center gap-2 px-4 font-semibold">
-        <img src="/icon.svg" alt="" className="h-5 w-5" /> agent-plane
-      </button>
-      <div className="flex-1 overflow-y-auto px-2">
-        <div className="px-2 pt-2 pb-1 text-[11px] font-medium tracking-wider text-muted uppercase">Workspaces</div>
-        {workspaces.map((w) => (
-          <button key={w.id} onClick={() => go({ name: 'workspace', id: w.id })}
-            className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm ${activeWs === w.id ? 'bg-sunken font-medium' : 'hover:bg-sunken'}`}>
-            <span className="min-w-0 flex-1 truncate">{w.name}</span>
-            {counts[w.id]?.attention ? <span className="rounded-full bg-warn-bg px-1.5 text-xs text-warn">{counts[w.id].attention}</span>
-              : counts[w.id]?.active ? <span className="text-xs text-muted tabular-nums">{counts[w.id].active}</span> : null}
-          </button>
-        ))}
-        <button onClick={() => go({ name: 'home' })} className="mt-1 w-full rounded-md px-2 py-1.5 text-left text-sm text-muted hover:bg-sunken">+ New workspace</button>
+      <div className="flex h-13 items-center gap-2 px-3">
+        <button onClick={() => go({ name: 'home' })} className="flex items-center gap-2 text-[13px] font-semibold tracking-tight">
+          <img src="/icon.svg" alt="" className="size-5 rounded-[5px]" /> agent-plane
+        </button>
       </div>
-      <button onClick={() => go({ name: 'profiles' })}
-        className={`safe-bottom m-2 rounded-md px-2 py-1.5 text-left text-sm ${route.name === 'profiles' ? 'bg-sunken font-medium' : 'text-muted hover:bg-sunken'}`}>
-        Profiles
-      </button>
+      <div className="flex items-center justify-between px-3 pt-2 pb-1">
+        <span className="text-2xs font-medium text-muted-foreground">Workspaces</span>
+        <Button variant="ghost-muted" size="sm" className="!size-6 !px-0" aria-label="New workspace" onClick={() => go({ name: 'home' })}><Plus className="!size-3.5" /></Button>
+      </div>
+      <div className="flex-1 overflow-y-auto px-2 pb-2">
+        {workspaces.length === 0 && <div className="px-2 py-1 text-xs text-muted-foreground">No workspaces yet</div>}
+        {workspaces.map((w) => {
+          const list = byWs[w.id] ?? [];
+          const open = !collapsed[w.id];
+          return (
+            <div key={w.id} className="flex flex-col">
+              <div className={`group flex h-8 items-center gap-1 rounded-md pr-1 text-[13px] ${activeWs === w.id && !activeThread ? 'bg-accent' : 'hover:bg-accent'}`}>
+                <button aria-label={open ? 'Collapse' : 'Expand'} onClick={() => setCollapsed((c) => ({ ...c, [w.id]: open }))} className="flex h-full items-center pl-1.5 text-muted-foreground">
+                  <ChevronRight className={`size-3.5 transition-transform ${open ? 'rotate-90' : ''}`} />
+                </button>
+                <button onClick={() => go({ name: 'workspace', id: w.id })} className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
+                  {open ? <FolderOpen className="size-4 shrink-0 text-muted-foreground" /> : <Folder className="size-4 shrink-0 text-muted-foreground" />}
+                  <span className="truncate font-medium">{w.name}</span>
+                </button>
+                {list.some((t) => t.status === 'awaiting_approval') && <span className="size-1.5 rounded-full bg-warning" />}
+              </div>
+              {open && list.map((t) => (
+                <button key={t.id} onClick={() => go({ name: 'thread', id: t.id })}
+                  className={`flex h-7 min-w-0 items-center gap-2 rounded-md pr-2 pl-7 text-left text-[13px] ${activeThread === t.id ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground'}`}>
+                  <StatusDot status={t.status} />
+                  <span className="min-w-0 flex-1 truncate">{t.title}</span>
+                  <span className="shrink-0 text-2xs tabular-nums opacity-70">{timeAgo(t.updatedAt)}</span>
+                </button>
+              ))}
+            </div>
+          );
+        })}
+      </div>
+      <div className="safe-bottom border-t border-border p-2">
+        <button onClick={() => go({ name: 'profiles' })}
+          className={`flex h-8 w-full items-center gap-2 rounded-md px-2 text-[13px] ${route.name === 'profiles' ? 'bg-accent' : 'text-muted-foreground hover:bg-accent hover:text-foreground'}`}>
+          <Settings2 className="size-4" /> Profiles
+        </button>
+      </div>
     </nav>
   );
 }
 
-/** Home: list of workspaces + create. */
-export function Workspaces() {
+/** Home: workspace list (the phone's entry point) + create. */
+export function Home() {
   const { workspaces, profiles, go } = useStore();
-  const counts = useCounts();
-  const [editing, setEditing] = useState<Partial<Workspace> | null>(null);
+  const byWs = useActiveByWorkspace();
+  const [creating, setCreating] = useState(false);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <TopBar title="Workspaces" right={<Button kind="ghost" onClick={() => go({ name: 'profiles' })} className="md:hidden">Profiles</Button>} />
-      <div className="gutter mx-auto flex w-full max-w-2xl flex-1 flex-col gap-3 overflow-y-auto py-4">
-        {profiles.length === 0 && (
-          <div className="rounded-xl border border-line bg-panel p-4">
-            <div className="font-medium">Connect your agents first</div>
-            <p className="mt-1 text-sm text-muted">Add a profile for each account you use: Claude Code work and personal, Codex, Cursor, or any ACP agent.</p>
-            <Button kind="primary" className="mt-3" onClick={() => go({ name: 'profiles' })}>Set up profiles</Button>
-          </div>
-        )}
-        {workspaces.map((w) => (
-          <button key={w.id} onClick={() => go({ name: 'workspace', id: w.id })}
-            className="flex items-center gap-3 rounded-xl border border-line bg-panel p-4 text-left">
-            <div className="min-w-0 flex-1">
-              <div className="truncate font-medium">{w.name}</div>
-              <div className="truncate font-mono text-xs text-muted">{w.cwd}</div>
+      <Header title="Workspaces" right={<Button variant="ghost-muted" size="icon" aria-label="Profiles" onClick={() => go({ name: 'profiles' })} className="md:hidden"><Settings2 /></Button>} />
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="gutter lane flex flex-col gap-4 py-4">
+          {profiles.length === 0 && (
+            <div className="rounded-xl border border-border bg-card p-4">
+              <div className="text-[13px] font-medium">Connect your agents</div>
+              <p className="mt-1 text-[13px] leading-relaxed text-muted-foreground">Add a profile for each account you use: Claude Code work and personal, Codex, Cursor, or any ACP agent.</p>
+              <Button variant="primary" className="mt-3" onClick={() => go({ name: 'profiles' })}>Set up profiles</Button>
             </div>
-            {counts[w.id]?.attention ? <span className="rounded-full bg-warn-bg px-2 py-0.5 text-xs font-medium text-warn">{counts[w.id].attention} need you</span> : null}
-            <span className="text-sm text-muted tabular-nums">{counts[w.id]?.active ?? 0} active</span>
-          </button>
-        ))}
-        {editing ? <WorkspaceForm initial={editing} onDone={(w) => { setEditing(null); if (w) go({ name: 'workspace', id: w.id }); }} />
-          : <Button onClick={() => setEditing({})} className="self-start">+ New workspace</Button>}
+          )}
+          {workspaces.length > 0 && (
+            <div className="overflow-hidden rounded-xl border border-border bg-card">
+              {workspaces.map((w, i) => {
+                const list = byWs[w.id] ?? [];
+                const waiting = list.filter((t) => t.status === 'awaiting_approval').length;
+                const running = list.filter((t) => t.status === 'running').length;
+                return (
+                  <button key={w.id} onClick={() => go({ name: 'workspace', id: w.id })}
+                    className={`flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-accent ${i ? 'border-t border-border' : ''}`}>
+                    <Folder className="size-4 shrink-0 text-muted-foreground" />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[13px] font-medium">{w.name}</div>
+                      <div className="truncate font-mono text-2xs text-muted-foreground">{w.cwd}</div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-3 text-2xs text-muted-foreground tabular-nums">
+                      {waiting > 0 && <span className="inline-flex items-center gap-1 text-warning"><span className="size-1.5 rounded-full bg-warning" />{waiting}</span>}
+                      {running > 0 && <span className="inline-flex items-center gap-1 text-foreground"><span className="pulse-dot size-1.5 rounded-full bg-foreground" />{running}</span>}
+                      <span>{list.length} active</span>
+                    </div>
+                    <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {creating
+            ? <WorkspaceForm initial={{}} onDone={(w) => { setCreating(false); if (w) go({ name: 'workspace', id: w.id }); }} />
+            : <Button className="self-start" onClick={() => setCreating(true)}><Plus /> New workspace</Button>}
+        </div>
       </div>
     </div>
   );
@@ -90,27 +137,30 @@ export function WorkspaceForm({ initial, onDone }: { initial: Partial<Workspace>
   const [browse, setBrowse] = useState<{ path: string; dirs: string[] } | null>(null);
 
   const open = async (path: string) => { const r = await act(rpc('fs.list', { path })); if (r) { setBrowse(r); setCwd(r.path); } };
-
   const save = async () => {
-    const w = await act(rpc('workspace.upsert', { id: initial.id, name: name.trim() || cwd.split('/').pop() || 'Workspace', cwd: cwd.trim(), defaultProfileId: profileId || null }));
+    const w = await act(rpc('workspace.upsert', { id: initial.id, name: name.trim() || cwd.split('/').filter(Boolean).pop() || 'Workspace', cwd: cwd.trim(), defaultProfileId: profileId || null }));
     if (w) onDone(w);
   };
 
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-line bg-panel p-4">
+    <div className="flex flex-col gap-4 rounded-xl border border-border bg-card p-4">
+      <div className="text-[13px] font-medium">{initial.id ? 'Edit workspace' : 'New workspace'}</div>
       <Field label="Name"><input id="ws-name" className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder="Payments revamp" /></Field>
       <Field label="Folder on your Mac">
         <div className="flex gap-2">
-          <input id="ws-cwd" className={`${inputCls} font-mono text-sm`} value={cwd} onChange={(e) => setCwd(e.target.value)} placeholder="~/codes/my-project" />
+          <input id="ws-cwd" className={`${inputCls} font-mono !text-xs`} value={cwd} onChange={(e) => setCwd(e.target.value)} placeholder="~/codes/my-project" />
           <Button onClick={() => open(cwd || '~')}>Browse</Button>
         </div>
       </Field>
       {browse && (
-        <div className="max-h-56 overflow-y-auto rounded-lg border border-line bg-sunken text-sm">
-          <button className="block w-full px-3 py-1.5 text-left font-mono text-muted" onClick={() => open(browse.path + '/..')}>..</button>
+        <div className="max-h-56 overflow-y-auto rounded-lg border border-border bg-background p-1 text-xs">
+          <button className="flex h-7 w-full items-center gap-2 rounded px-2 text-left font-mono text-muted-foreground hover:bg-accent" onClick={() => open(browse.path + '/..')}><CornerLeftUp className="size-3.5" /> ..</button>
           {browse.dirs.map((d) => (
-            <button key={d} className="block w-full truncate px-3 py-1.5 text-left font-mono hover:bg-panel" onClick={() => open(`${browse.path}/${d}`)}>{d}/</button>
+            <button key={d} className="flex h-7 w-full items-center gap-2 truncate rounded px-2 text-left font-mono hover:bg-accent" onClick={() => open(`${browse.path}/${d}`)}>
+              <Folder className="size-3.5 shrink-0 text-muted-foreground" />{d}
+            </button>
           ))}
+          {browse.dirs.length === 0 && <div className="px-2 py-1 text-muted-foreground">No subfolders</div>}
         </div>
       )}
       <Field label="Default profile">
@@ -119,8 +169,8 @@ export function WorkspaceForm({ initial, onDone }: { initial: Partial<Workspace>
         </select>
       </Field>
       <div className="flex gap-2">
-        <Button kind="primary" onClick={save} disabled={!cwd.trim()}>{initial.id ? 'Save' : 'Create workspace'}</Button>
-        <Button kind="ghost" onClick={() => onDone()}>Cancel</Button>
+        <Button variant="primary" onClick={save} disabled={!cwd.trim()}>{initial.id ? 'Save' : 'Create workspace'}</Button>
+        <Button variant="ghost-muted" onClick={() => onDone()}>Cancel</Button>
       </div>
     </div>
   );
