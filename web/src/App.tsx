@@ -4,6 +4,7 @@ import { Dashboard } from './screens/Dashboard';
 import { Profiles } from './screens/Profiles';
 import { Search } from './screens/Search';
 import { ThreadView } from './screens/Thread';
+import { Start } from './screens/Start';
 import { Home, Sidebar } from './screens/Workspaces';
 
 export default function App() {
@@ -24,10 +25,11 @@ export default function App() {
   let main;
   if (!loaded) main = <div className="shimmer p-6 text-[13px]">Connecting to your Mac…</div>;
   else if (route.name === 'workspace') main = <Dashboard key={route.id} id={route.id} />;
+  else if (route.name === 'workspaces') main = <Home />;
   else if (route.name === 'thread') main = <ThreadView key={route.id} id={route.id} />;
   else if (route.name === 'profiles') main = <Profiles />;
   else if (route.name === 'search') main = <Search />;
-  else main = <Home />;
+  else main = <Start />;
 
   return (
     <div className="flex h-full">

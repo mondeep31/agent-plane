@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ChevronLeft } from 'lucide-react';
+import { ChevronLeft, MoreHorizontal } from 'lucide-react';
 import type { Profile, Thread, ThreadStatus } from '@agent-plane/shared';
 import { ProviderLogo } from './logos';
 import { useStore } from './store';
@@ -138,6 +138,10 @@ export function TopBar({ crumbs, back, right }: { crumbs: { icon?: ReactNode; la
       </div>
     </header>
   );
+}
+
+export function MoreHorizontalButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return <Button variant="ghost-muted" size="icon" className="!size-7" aria-label={label} title={label} onClick={onClick}><MoreHorizontal className="!size-4" /></Button>;
 }
 
 export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {

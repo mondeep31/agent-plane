@@ -7,7 +7,8 @@ export type Route =
   | { name: 'workspace'; id: string }
   | { name: 'thread'; id: string }
   | { name: 'profiles' }
-  | { name: 'search' };
+  | { name: 'search' }
+  | { name: 'workspaces' };
 
 interface State {
   conn: ConnState;
@@ -53,12 +54,14 @@ function routeToHash(r: Route) {
   if (r.name === 'home') return '';
   if (r.name === 'profiles') return '#profiles';
   if (r.name === 'search') return '#search';
+  if (r.name === 'workspaces') return '#workspaces';
   return `#${r.name}/${r.id}`;
 }
 function parseHash(): Route {
   const [name, id] = location.hash.slice(1).split('/');
   if (name === 'profiles') return { name: 'profiles' };
   if (name === 'search') return { name: 'search' };
+  if (name === 'workspaces') return { name: 'workspaces' };
   if ((name === 'workspace' || name === 'thread') && id) return { name, id };
   return { name: 'home' };
 }
