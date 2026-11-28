@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { ChevronRight, CornerLeftUp, Folder, FolderPlus, LayoutGrid, Plus, Search as SearchIcon, Settings2, SquarePen } from 'lucide-react';
-import type { Thread, Workspace } from '@agent-plane/shared';
+import { ChevronRight, CornerLeftUp, Folder, FolderPlus, LayoutGrid, Plus, Search as SearchIcon, Settings2, SquareDashed, SquarePen } from 'lucide-react';
+import { SCRATCH_WORKSPACE_ID, type Thread, type Workspace } from '@agent-plane/shared';
 import { act, useStore } from '../store';
 import { Button, Field, Header, inputCls, Kbd, StatusGlyph, timeAgo } from '../ui';
 import { Monogram, showLauncher } from '../launcher';
@@ -33,7 +33,7 @@ export function Sidebar() {
     const all = Object.values(threads);
     return { open: all.filter((t) => !t.settledAt).sort(sortThreads), settledCount: all.filter((t) => t.settledAt).length };
   }, [threads]);
-  const firstWs = route.name === 'workspace' ? route.id : activeThread ? threads[activeThread]?.workspaceId : workspaces[0]?.id;
+  const firstWs = route.name === 'workspace' ? route.id : activeThread ? threads[activeThread]?.workspaceId : workspaces.find((w) => w.id !== SCRATCH_WORKSPACE_ID)?.id;
 
   return (
     <nav className="safe-top flex h-full flex-col">
@@ -48,13 +48,13 @@ export function Sidebar() {
           <SearchIcon className="size-4" /> Search
         </button>
         <IconBtn label="Open or add a workspace (⌘K)" onClick={showLauncher}><FolderPlus className="size-4" /></IconBtn>
-        <IconBtn label="New thread" onClick={() => firstWs ? go({ name: 'workspace', id: firstWs }) : showLauncher()}><SquarePen className="size-4" /></IconBtn>
+        <IconBtn label="New thread" active={route.name === 'home'} onClick={() => go({ name: 'home' })}><SquarePen className="size-4" /></IconBtn>
       </div>
 
       <div className="flex-1 overflow-y-auto px-1.5 pb-2">
         {open.length === 0 && (
           <div className="px-2 py-2 text-xs leading-relaxed text-faint">
-            {workspaces.length ? 'No open threads.' : <>No workspaces yet. <button onClick={showLauncher} className="text-muted-foreground underline-offset-2 hover:underline">Add one</button>.</>}
+            No open threads.
           </div>
         )}
         {open.map((t) => {
@@ -64,8 +64,8 @@ export function Sidebar() {
             <button key={t.id} onClick={() => go({ name: 'thread', id: t.id })}
               className={`flex w-full flex-col gap-1 rounded-lg px-2 py-2 text-left transition-colors ${on ? 'bg-accent' : 'hover:bg-accent'}`}>
               <span className="flex w-full min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-                {w && <Monogram name={w.name} small />}
-                <span className="min-w-0 flex-1 truncate">{w?.name ?? 'No workspace'}</span>
+                {w && w.id !== SCRATCH_WORKSPACE_ID ? <Monogram name={w.name} small /> : <SquareDashed className="size-4 text-faint" />}
+                <span className="min-w-0 flex-1 truncate">{w && w.id !== SCRATCH_WORKSPACE_ID ? w.name : 'No project'}</span>
                 <span className="shrink-0 text-faint tabular-nums">{timeAgo(t.updatedAt)}</span>
               </span>
               <span className="flex w-full min-w-0 items-center gap-2">
@@ -89,7 +89,7 @@ export function Sidebar() {
         )}
         <div className="flex items-center gap-0.5 pb-1">
           <IconBtn label="Profiles" active={route.name === 'profiles'} onClick={() => go({ name: 'profiles' })}><Settings2 className="size-4" /></IconBtn>
-          <IconBtn label="Workspaces" active={route.name === 'home'} onClick={() => go({ name: 'home' })}><LayoutGrid className="size-4" /></IconBtn>
+          <IconBtn label="Workspaces" active={route.name === 'workspaces'} onClick={() => go({ name: 'workspaces' })}><LayoutGrid className="size-4" /></IconBtn>
         </div>
       </div>
     </nav>
@@ -141,7 +141,7 @@ export function Home() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <Header title="Workspaces" right={
+      <Header title="Workspaces" back={() => go({ name: 'home' })} right={
         <div className="flex gap-1 md:hidden">
           <Button variant="ghost-muted" size="icon" aria-label="Search" onClick={() => go({ name: 'search' })}><SearchIcon /></Button>
           <Button variant="ghost-muted" size="icon" aria-label="Profiles" onClick={() => go({ name: 'profiles' })}><Settings2 /></Button>
@@ -182,7 +182,7 @@ export function Home() {
           <section className="flex flex-col gap-2">
             {attention.length > 0 && <h2 className="px-1 text-2xs font-medium text-faint">All workspaces</h2>}
             <div className="overflow-hidden rounded-xl border border-border bg-card">
-              {workspaces.map((w, i) => {
+              {workspaces.filter((w) => w.id !== SCRATCH_WORKSPACE_ID).map((w, i) => {
                 const list = byWs[w.id] ?? [];
                 const waiting = list.filter((t) => t.status === 'awaiting_approval').length;
                 const running = list.filter((t) => t.status === 'running').length;
