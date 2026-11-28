@@ -1,0 +1,25 @@
+{
+  "name": "agent-plane",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "server",
+    "web",
+    "shared"
+  ],
+  "scripts": {
+    "dev": "bun run --cwd server dev & bun run --cwd web dev",
+    "build": "bun run --cwd web build && bun run --cwd server build",
+    "start": "bun run --cwd server start",
+    "test": "bun test server",
+    "typecheck": "tsc -p server --noEmit && tsc -p web --noEmit",
+    "build:mac-sidecar": "bun run --cwd web build && bun build server/src/index.ts --compile --minify --target=bun-darwin-arm64 --outfile mac/src-tauri/binaries/agent-plane-server-aarch64-apple-darwin",
+    "mac:dev": "bun run build:mac-sidecar && cd mac && tauri dev",
+    "mac:build": "cd mac && tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2",
+    "@types/bun": "latest",
+    "typescript": "^5.9.3"
+  }
+}
