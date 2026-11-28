@@ -3,13 +3,13 @@ import {
   ArrowUp, Check, ChevronRight, CircleAlert, FilePen, GitBranch, Globe, Info, Loader2, MoreHorizontal,
   Pencil, RotateCcw, ShieldAlert, Square, SquareTerminal, Trash2, Wrench, X,
 } from 'lucide-react';
-import type { Attachment, PermissionMode, StoredEvent, Thread } from '@agent-plane/shared';
+import type { Attachment, StoredEvent, Thread } from '@agent-plane/shared';
 import { AttachButton, AttachmentChips, SentAttachments, useAttachments } from '../attach';
 import { DiffStat, DiffView } from '../diff';
 import { Markdown } from '../markdown';
-import { ModelPicker } from '../models';
+import { AgentPicker, type AgentChoice } from '../models';
 import { act, subscribe, unsubscribe, useStore } from '../store';
-import { Button, Header, Menu, MenuItem, MenuLabel, MODE_LABEL, ProfileTag, selectCls, StatusLabel, useProfile } from '../ui';
+import { Button, Header, Menu, MenuItem, MenuLabel, StatusLabel, useProfile } from '../ui';
 import { ContextMeter } from '../usage';
 import { rpc } from '../ws';
 
@@ -98,8 +98,24 @@ export function ThreadView({ id }: { id: string }) {
   }, [list, focusSeq]);
 
   if (!t) return <div className="p-6 text-[13px] text-muted-foreground">Thread not found.</div>;
-  const modes = (profile && caps[profile.provider]?.modes) || [];
   const note = profile && caps[profile.provider]?.note;
+
+  const changeAgent = async (v: AgentChoice) => {
+    if (v.profileId === t.profileId) {
+      if (v.model !== t.model || v.effort !== t.effort) await act(rpc('thread.setModel', { threadId: id, model: v.model, effort: v.effort }));
+      if (v.mode !== t.permissionMode) await act(rpc('thread.setMode', { threadId: id, mode: v.mode }));
+      return;
+    }
+    // Another account can't continue this session, so carry the conversation into a branch there.
+    if (busy) { useStore.getState().notify('Wait for the agent to finish, then switch accounts.'); return; }
+    const last = events[events.length - 1]?.seq;
+    if (!last) return;
+    const f = await act(rpc('thread.fork', { threadId: id, atSeq: last, profileId: v.profileId }));
+    if (!f) return;
+    if (v.model || v.effort) await act(rpc('thread.setModel', { threadId: f.id, model: v.model, effort: v.effort }));
+    if (v.mode !== f.permissionMode) await act(rpc('thread.setMode', { threadId: f.id, mode: v.mode }));
+    go({ name: 'thread', id: f.id });
+  };
   const busy = t.status === 'running' || t.status === 'awaiting_approval';
 
   return (
@@ -153,19 +169,9 @@ export function ThreadView({ id }: { id: string }) {
         </div>
       </div>
 
-      <Composer threadId={id} busy={busy} thread={t}
-        footer={
-          <>
-            <ProfileTag profile={profile} className="hidden px-1.5 sm:inline-flex" />
-            <ModelPicker profile={profile} model={t.model} effort={t.effort}
-              onChange={(model, effort) => act(rpc('thread.setModel', { threadId: id, model, effort }))} />
-            <select id="thread-mode" aria-label="Permissions" className={selectCls} value={t.permissionMode}
-              onChange={(e) => act(rpc('thread.setMode', { threadId: id, mode: e.target.value as PermissionMode }))}>
-              {modes.map((m) => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}
-            </select>
-          </>
-        }
-        note={note}
+      <Composer threadId={id} busy={busy} thread={t} note={note}
+        footer={<AgentPicker value={{ profileId: t.profileId, model: t.model, effort: t.effort, mode: t.permissionMode }}
+          onChange={(v) => changeAgent(v)} crossProfileNote="Picking a model here continues this chat as a branch on {name}." />}
       />
     </div>
   );
