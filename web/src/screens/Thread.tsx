@@ -7,6 +7,7 @@ import type { Attachment, PermissionMode, StoredEvent, Thread } from '@agent-pla
 import { AttachButton, AttachmentChips, SentAttachments, useAttachments } from '../attach';
 import { DiffStat, DiffView } from '../diff';
 import { Markdown } from '../markdown';
+import { ModelPicker } from '../models';
 import { act, subscribe, unsubscribe, useStore } from '../store';
 import { Button, Header, Menu, MenuItem, MenuLabel, MODE_LABEL, ProfileTag, selectCls, StatusLabel, useProfile } from '../ui';
 import { ContextMeter } from '../usage';
@@ -155,7 +156,9 @@ export function ThreadView({ id }: { id: string }) {
       <Composer threadId={id} busy={busy} thread={t}
         footer={
           <>
-            <ProfileTag profile={profile} className="px-1.5" />
+            <ProfileTag profile={profile} className="hidden px-1.5 sm:inline-flex" />
+            <ModelPicker profile={profile} model={t.model} effort={t.effort}
+              onChange={(model, effort) => act(rpc('thread.setModel', { threadId: id, model, effort }))} />
             <select id="thread-mode" aria-label="Permissions" className={selectCls} value={t.permissionMode}
               onChange={(e) => act(rpc('thread.setMode', { threadId: id, mode: e.target.value as PermissionMode }))}>
               {modes.map((m) => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}

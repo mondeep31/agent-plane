@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowUp, Check, ChevronRight, GitBranch, MoreHorizontal, Pencil, RotateCcw, Trash2 } from 'lucide-react';
 import type { PermissionMode, Thread } from '@agent-plane/shared';
 import { AttachButton, AttachmentChips, useAttachments } from '../attach';
+import { ModelPicker } from '../models';
 import { act, useStore } from '../store';
 import { Button, Header, Menu, MenuItem, MODE_LABEL, ProfileTag, selectCls, StatusLabel, timeAgo, useProfile } from '../ui';
 import { ContextMeter } from '../usage';
@@ -128,12 +129,15 @@ function NewTask({ workspaceId, defaultProfileId }: { workspaceId: string; defau
   const [mode, setMode] = useState<PermissionMode | ''>('');
   const effectiveMode = mode && modes.includes(mode) ? mode : modes[0];
   const att = useAttachments();
+  const [model, setModel] = useState<string | null>(null);
+  const [effort, setEffort] = useState<string | null>(null);
+  useEffect(() => { setModel(null); setEffort(null); }, [profileId]);
   const ready = (text.trim() || att.items.length) && !att.busy && !!profileId;
 
   const start = async () => {
     if (!ready) return;
     setBusy(true);
-    const t = await act(rpc('thread.create', { workspaceId, profileId, text: text.trim(), attachments: att.items, permissionMode: effectiveMode }));
+    const t = await act(rpc('thread.create', { workspaceId, profileId, text: text.trim(), attachments: att.items, permissionMode: effectiveMode, model, effort }));
     setBusy(false);
     if (t) { setText(''); att.clear(); go({ name: 'thread', id: t.id }); }
   };
@@ -152,6 +156,7 @@ function NewTask({ workspaceId, defaultProfileId }: { workspaceId: string; defau
           <select id="new-task-profile" aria-label="Profile" className={selectCls} value={profileId} onChange={(e) => setProfileId(e.target.value)}>
             {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
+          <ModelPicker profile={profile} model={model} effort={effort} onChange={(m, e) => { setModel(m); setEffort(e); }} />
           <select id="new-task-mode" aria-label="Permissions" className={selectCls} value={effectiveMode} onChange={(e) => setMode(e.target.value as PermissionMode)}>
             {modes.map((m) => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}
           </select>
