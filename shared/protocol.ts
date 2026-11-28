@@ -63,6 +63,10 @@ export interface Thread {
   status: ThreadStatus;
   settledAt: number | null;
   permissionMode: PermissionMode;
+  /** null = the agent's default model. */
+  model: string | null;
+  /** null = the model's default effort. */
+  effort: string | null;
   lastLine: string;
   usage: ContextUsage | null;
   createdAt: number;
@@ -91,6 +95,17 @@ export interface StoredEvent {
   event: AgentEvent;
 }
 
+/** A model an agent account can run, as reported by the agent itself. */
+export interface ModelOption {
+  id: string; // value passed back to the agent
+  name: string; // display name
+  description?: string;
+  efforts: string[]; // supported effort levels, low → high; empty = no effort control
+  defaultEffort?: string | null;
+  contextWindow?: number | null;
+  isDefault?: boolean;
+}
+
 export interface ProviderCaps {
   fork: 'native' | 'handoff';
   modes: PermissionMode[];
@@ -106,7 +121,7 @@ export interface RpcMethods {
   'profile.detect': { params: {}; result: Omit<Profile, 'id'>[] };
   'workspace.upsert': { params: Omit<Workspace, 'id' | 'createdAt'> & { id?: string }; result: Workspace };
   'workspace.delete': { params: { id: string }; result: {} };
-  'thread.create': { params: { workspaceId: string; profileId: string; text: string; attachments?: Attachment[]; permissionMode?: PermissionMode }; result: Thread };
+  'thread.create': { params: { workspaceId: string; profileId: string; text: string; attachments?: Attachment[]; permissionMode?: PermissionMode; model?: string | null; effort?: string | null }; result: Thread };
   'thread.send': { params: { threadId: string; text: string; attachments?: Attachment[] }; result: {} };
   'thread.interrupt': { params: { threadId: string }; result: {} };
   'thread.respond': { params: { threadId: string; approvalId: string; decision: ApprovalDecision }; result: {} };
@@ -114,6 +129,8 @@ export interface RpcMethods {
   'thread.settle': { params: { threadId: string; settled: boolean }; result: {} };
   'thread.rename': { params: { threadId: string; title: string }; result: {} };
   'thread.setMode': { params: { threadId: string; mode: PermissionMode }; result: {} };
+  'thread.setModel': { params: { threadId: string; model: string | null; effort: string | null }; result: {} };
+  'profile.models': { params: { id: string; refresh?: boolean }; result: ModelOption[] };
   'thread.delete': { params: { threadId: string }; result: {} };
   'thread.subscribe': { params: { threadId: string; afterSeq: number }; result: { events: StoredEvent[] } };
   'thread.unsubscribe': { params: { threadId: string }; result: {} };
