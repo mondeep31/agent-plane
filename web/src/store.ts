@@ -1,12 +1,13 @@
 import { create } from 'zustand';
-import type { Profile, ProviderCaps, ProviderKind, StoredEvent, Thread, Workspace } from '@agent-plane/shared';
+import type { Profile, ProfileUsage, ProviderCaps, ProviderKind, StoredEvent, Thread, Workspace } from '@agent-plane/shared';
 import { client, rpc, type ConnState } from './ws';
 
 export type Route =
   | { name: 'home' }
   | { name: 'workspace'; id: string }
   | { name: 'thread'; id: string }
-  | { name: 'profiles' };
+  | { name: 'profiles' }
+  | { name: 'search' };
 
 interface State {
   conn: ConnState;
@@ -15,6 +16,9 @@ interface State {
   workspaces: Workspace[];
   threads: Record<string, Thread>;
   caps: Partial<Record<ProviderKind, ProviderCaps>>;
+  limits: Record<string, ProfileUsage>;
+  /** Scroll target after opening a thread from search. */
+  focusSeq: number | null;
   events: Record<string, StoredEvent[]>; // per subscribed thread
   route: Route;
   toast: string | null;
@@ -29,6 +33,8 @@ export const useStore = create<State>((set) => ({
   workspaces: [],
   threads: {},
   caps: {},
+  limits: {},
+  focusSeq: null,
   events: {},
   route: parseHash(),
   toast: null,
@@ -46,11 +52,13 @@ export const useStore = create<State>((set) => ({
 function routeToHash(r: Route) {
   if (r.name === 'home') return '';
   if (r.name === 'profiles') return '#profiles';
+  if (r.name === 'search') return '#search';
   return `#${r.name}/${r.id}`;
 }
 function parseHash(): Route {
   const [name, id] = location.hash.slice(1).split('/');
   if (name === 'profiles') return { name: 'profiles' };
+  if (name === 'search') return { name: 'search' };
   if ((name === 'workspace' || name === 'thread') && id) return { name, id };
   return { name: 'home' };
 }
@@ -87,7 +95,7 @@ export function unsubscribe(threadId: string) {
 async function loadState() {
   const s = await rpc('state.get', {});
   useStore.setState({
-    loaded: true, profiles: s.profiles, workspaces: s.workspaces, caps: s.caps,
+    loaded: true, profiles: s.profiles, workspaces: s.workspaces, caps: s.caps, limits: s.limits ?? {},
     threads: Object.fromEntries(s.threads.map((t) => [t.id, t])),
   });
   // Resume subscriptions from where we left off; the server replays anything missed.
@@ -102,6 +110,7 @@ client.onPush = (m) => {
     case 'thread': useStore.setState((s) => ({ threads: { ...s.threads, [m.data.id]: m.data } })); break;
     case 'thread_deleted': useStore.setState((s) => { const t = { ...s.threads }; delete t[m.data.id]; return { threads: t }; }); break;
     case 'state': useStore.setState({ profiles: m.data.profiles, workspaces: m.data.workspaces }); break;
+    case 'limits': useStore.setState((s) => ({ limits: { ...s.limits, [m.data.profileId]: m.data.usage } })); break;
   }
 };
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') client.poke(); });
@@ -110,4 +119,14 @@ client.connect();
 
 export async function act<T>(p: Promise<T>): Promise<T | undefined> {
   try { return await p; } catch (e: any) { useStore.getState().notify(e?.message ?? String(e)); }
+}
+
+/** Upload files to the Mac; returns attachment records to send with a message. */
+export async function upload(files: File[]): Promise<import('@agent-plane/shared').Attachment[]> {
+  const fd = new FormData();
+  for (const f of files) fd.append('file', f, f.name || 'pasted-image.png');
+  const r = await fetch('/api/upload', { method: 'POST', body: fd, credentials: 'include' });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error ?? `Upload failed (${r.status})`);
+  return j.attachments;
 }
