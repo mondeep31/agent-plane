@@ -1,8 +1,8 @@
-import { Fragment, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { Check, Gauge, MoreHorizontal, Pencil, Plus, ScanSearch, UserCheck, X } from 'lucide-react';
-import type { Profile, ProviderKind } from '@agent-plane/shared';
+import type { Profile, ProfileActivity, ProviderKind } from '@agent-plane/shared';
 import { act, useStore } from '../store';
-import { Button, Field, Header, inputCls, Menu, MenuItem, PROVIDER_LABEL } from '../ui';
+import { Button, Field, Header, inputCls, Menu, MenuItem, PROVIDER_LABEL, timeAgo } from '../ui';
 import { LimitBars, worstWindow } from '../usage';
 import { ProviderLogo } from '../logos';
 import { rpc } from '../ws';
@@ -126,6 +126,7 @@ export function Profiles() {
                     {expanded && (
                       <div className="flex flex-col gap-3 border-t border-border bg-muted px-4 py-3 pl-12">
                         {lim?.windows.length ? <div className="max-w-sm"><LimitBars usage={lim} /></div> : null}
+                        {(p.provider === 'claude' || p.provider === 'codex') && <ActivityPanel profileId={p.id} />}
                         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-2xs">
                           {Object.entries(p.env).map(([k, v]) => (<Fragment key={k}><dt className="font-mono text-faint">{k}</dt><dd className="min-w-0 truncate font-mono text-muted-foreground">{v}</dd></Fragment>))}
                           {p.command && <><dt className="font-mono text-faint">command</dt><dd className="min-w-0 truncate font-mono text-muted-foreground">{p.command}</dd></>}
@@ -140,6 +141,41 @@ export function Profiles() {
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+function fmt(n: number) {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1000) return `${Math.round(n / 1000)}k`;
+  return String(n);
+}
+
+/** Last-24h sessions on this account, split into terminal vs agent-plane, read from the agent's local logs. */
+function ActivityPanel({ profileId }: { profileId: string }) {
+  const [a, setA] = useState<ProfileActivity | null | 'loading'>('loading');
+  useEffect(() => {
+    let live = true;
+    rpc('profile.activity', { id: profileId, windowHours: 24 }).then((r) => live && setA(r), () => live && setA(null));
+    return () => { live = false; };
+  }, [profileId]);
+  if (a === 'loading') return <div className="shimmer text-2xs">Reading session logs…</div>;
+  if (!a) return null;
+  const Col = ({ label, b }: { label: string; b: ProfileActivity['terminal'] }) => (
+    <div className="flex flex-col gap-0.5">
+      <span className="text-2xs text-faint">{label}</span>
+      <span className="text-[13px] tabular-nums">{b.sessions} session{b.sessions === 1 ? '' : 's'}</span>
+      <span className="text-2xs text-muted-foreground tabular-nums">{fmt(b.tokens)} tokens{b.costUsd ? ` · ≈ $${b.costUsd.toFixed(2)}` : ''}</span>
+    </div>
+  );
+  return (
+    <div className="flex max-w-sm flex-col gap-2">
+      <div className="text-2xs text-muted-foreground">Last 24 hours on this account</div>
+      <div className="grid grid-cols-2 gap-4">
+        <Col label="In a terminal" b={a.terminal} />
+        <Col label="In agent-plane" b={a.agentPlane} />
+      </div>
+      {a.lastTerminalAt && <div className="text-2xs text-faint">Last terminal session {timeAgo(a.lastTerminalAt)} ago</div>}
     </div>
   );
 }
