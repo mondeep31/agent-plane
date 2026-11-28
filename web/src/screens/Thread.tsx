@@ -32,7 +32,9 @@ function fold(events: StoredEvent[]): Item[] {
   const byApproval = new Map<string, Extract<Item, { kind: 'approval' }>>();
   for (const { seq, event: e } of events) {
     switch (e.type) {
-      case 'user': items.push({ kind: 'user', seq, text: e.text, attachments: e.attachments }); break;
+      // A reply never spans turns; forgetting text ids here keeps providers that reuse ids across
+      // turns (older Cursor threads) from appending a new answer onto an earlier one.
+      case 'user': byText.clear(); items.push({ kind: 'user', seq, text: e.text, attachments: e.attachments }); break;
       case 'text_delta':
       case 'text': {
         let cur = byText.get(e.id);

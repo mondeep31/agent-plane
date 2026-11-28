@@ -69,6 +69,7 @@ export const cursorAdapter: ProviderAdapter = {
           let buf = '';
           let gotResult = false;
           let msgN = 0;
+          const turnId = crypto.randomUUID().slice(0, 8); // ids must be unique across turns of the same chat
           for await (const chunk of p.stdout) {
             buf += dec.decode(chunk, { stream: true });
             let nl: number;
@@ -81,7 +82,7 @@ export const cursorAdapter: ProviderAdapter = {
               if (m.session_id && m.session_id !== chatId) { chatId = m.session_id; o.cb.setSessionId(m.session_id); }
               if (m.type === 'assistant') {
                 const t = (m.message?.content ?? []).filter((c: any) => c.type === 'text').map((c: any) => c.text).join('');
-                if (t) o.cb.emit({ type: 'text_delta', id: `${chatId}:${msgN}`, text: t });
+                if (t) o.cb.emit({ type: 'text_delta', id: `${chatId}:${turnId}:${msgN}`, text: t });
               } else if (m.type === 'tool_call') {
                 msgN++;
                 if (m.subtype === 'started') o.cb.emit({ type: 'tool_call', id: m.call_id, ...describeToolCall(m.tool_call) });
