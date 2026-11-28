@@ -189,3 +189,24 @@ describe('projects folder', () => {
     expect(projectsDir('/tmp/ap-custom-projects')).toBe('/tmp/ap-custom-projects');
   });
 });
+
+describe('cursor models', () => {
+  test('maps the Cursor API model list (effort is not passed to the CLI)', async () => {
+    const { cursorModelsFromApi } = await import('../src/providers/cursor');
+    const list = cursorModelsFromApi({ items: [
+      { id: 'gpt-5.5', displayName: 'GPT-5.5', parameters: [{ id: 'reasoning', values: [{ value: 'low' }, { value: 'high' }] }], variants: [{ params: [{ id: 'reasoning', value: 'high' }], displayName: 'High', isDefault: true }] },
+      { id: 'claude-4.6-sonnet', displayName: 'Sonnet 4.6' },
+      { bogus: true },
+    ] });
+    expect(list).toEqual([
+      { id: 'gpt-5.5', name: 'GPT-5.5', description: undefined, efforts: [] },
+      { id: 'claude-4.6-sonnet', name: 'Sonnet 4.6', description: undefined, efforts: [] },
+    ]);
+  });
+  test('falls back to documented names without an API key', async () => {
+    const { cursorAdapter } = await import('../src/providers/cursor');
+    const list = await cursorAdapter.models!({ id: 'c', name: 'Cursor', provider: 'cursor', env: {}, command: null, color: '' });
+    expect(list[0].id).toBe('auto');
+    expect(list[0].description).toContain('CURSOR_API_KEY');
+  });
+});

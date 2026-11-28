@@ -1,6 +1,6 @@
 // Cursor via `cursor-agent -p --output-format stream-json`, one process per turn, resumed by chat id.
 // Headless Cursor has no interactive approvals: read_only (no --force) or full_access (--force).
-import type { Profile } from '@agent-plane/shared';
+import type { ModelOption, Profile } from '@agent-plane/shared';
 import { attachmentNote, profileEnv, resolveBin, truncate, type ProviderAdapter, type ProviderSession, type StartOpts } from './types';
 
 function describeToolCall(tc: any): { name: string; input: string } {
@@ -19,6 +19,22 @@ function toolOutput(tc: any): { output: string; isError: boolean } {
   if (!r) return { output: 'done', isError: false };
   if (r.success) return { output: truncate(typeof r.success === 'object' ? JSON.stringify(r.success, null, 2) : String(r.success)), isError: false };
   return { output: truncate(JSON.stringify(r.error ?? r.failure ?? r, null, 2)), isError: true };
+}
+
+const FALLBACK_MODELS: ModelOption[] = ['auto', 'gpt-5', 'sonnet-4', 'sonnet-4-thinking', 'opus-4.1'].map((id, i) => ({
+  id, name: id, efforts: [], isDefault: i === 0,
+  description: i === 0 ? 'Add CURSOR_API_KEY to this profile to see every model your Cursor plan has' : undefined,
+}));
+
+/** Map Cursor's /v1/models body ({ items: ModelListItem[] }) to picker options. */
+export function cursorModelsFromApi(body: any): ModelOption[] {
+  const items: any[] = Array.isArray(body?.items) ? body.items : Array.isArray(body) ? body : [];
+  return items
+    .filter((m) => m && typeof m.id === 'string')
+    .map((m) => {
+      // cursor-agent's --model takes only a model id, so Cursor's per-model parameters (effort, fast) aren't offered.
+      return { id: m.id, name: m.displayName || m.id, description: m.description, efforts: [] as string[] };
+    });
 }
 
 export const cursorAdapter: ProviderAdapter = {
@@ -92,9 +108,18 @@ export const cursorAdapter: ProviderAdapter = {
     };
   },
 
-  // cursor-agent has no model-list command; offer its documented model names. Any other name can be typed in the picker.
-  async models() {
-    return ['auto', 'gpt-5', 'sonnet-4', 'sonnet-4-thinking', 'opus-4.1'].map((id, i) => ({ id, name: id, efforts: [], isDefault: i === 0 }));
+  /**
+   * Full model list from Cursor's API (the same source T3 Code uses), which needs a Cursor API key
+   * (CURSOR_API_KEY on the profile or in its ENV_FILE). Without one, fall back to the CLI's documented names.
+   */
+  async models(profile: Profile) {
+    const key = profileEnv(profile).CURSOR_API_KEY?.trim();
+    if (!key) return FALLBACK_MODELS;
+    const base = (process.env.CURSOR_API_BASE_URL || 'https://api.cursor.com').replace(/\/+$/, '');
+    const res = await fetch(`${base}/v1/models`, { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(15000) });
+    if (res.status === 401 || res.status === 403) throw new Error('Cursor rejected the API key. Check CURSOR_API_KEY on this profile.');
+    if (!res.ok) throw new Error(`Cursor model list failed (${res.status}).`);
+    return cursorModelsFromApi(await res.json());
   },
 
   async probe(profile: Profile) {
