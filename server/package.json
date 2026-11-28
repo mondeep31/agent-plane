@@ -1,0 +1,18 @@
+{
+  "name": "@agent-plane/server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --watch src/index.ts",
+    "start": "bun src/index.ts",
+    "build": "bun build src/index.ts --compile --outfile dist/agent-plane-server"
+  },
+  "dependencies": {
+    "@agent-plane/shared": "workspace:*",
+    "@anthropic-ai/claude-agent-sdk": "^0.3.332",
+    "qrcode": "1.5.4"
+  },
+  "devDependencies": {
+    "@types/qrcode": "^1.5.6"
+  }
+}
