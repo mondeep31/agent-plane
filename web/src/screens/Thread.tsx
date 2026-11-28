@@ -165,7 +165,7 @@ export function ThreadView({ id }: { id: string }) {
 
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto"
         onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }}>
-        <div className="gutter mx-auto flex w-full max-w-[44rem] flex-col gap-5 py-8">
+        <div className="gutter mx-auto flex min-h-full w-full max-w-[44rem] flex-col justify-end gap-5 py-8">
           {list.map((b, i) => b.kind === 'work'
             ? <WorkGroup key={`w${b.tools[0].seq}`} tools={b.tools} />
             : <div key={`${b.item.kind}${b.item.seq}-${i}`} data-seq={b.item.seq} className="flex flex-col"><ItemView it={b.item} threadId={id} /></div>)}

@@ -140,6 +140,21 @@ export function TopBar({ crumbs, back, right }: { crumbs: { icon?: ReactNode; la
   );
 }
 
+/**
+ * Scrollable page body whose content is centred both ways: horizontally in a column of `width`,
+ * and vertically in the space under the header while it fits. Taller content starts at the top
+ * and scrolls normally.
+ */
+export function Page({ children, width = 'max-w-[44rem]', className = '' }: { children: ReactNode; width?: string; className?: string }) {
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className={`gutter mx-auto flex min-h-full w-full ${width} flex-col justify-center py-8 ${className}`}>
+        <div className="flex flex-col pb-[6vh]">{children}</div>
+      </div>
+    </div>
+  );
+}
+
 export function MoreHorizontalButton({ label, onClick }: { label: string; onClick: () => void }) {
   return <Button variant="ghost-muted" size="icon" className="!size-7" aria-label={label} title={label} onClick={onClick}><MoreHorizontal className="!size-4" /></Button>;
 }

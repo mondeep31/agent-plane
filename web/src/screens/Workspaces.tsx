@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { ChevronRight, CornerLeftUp, Folder, FolderPlus, LayoutGrid, Plus, Search as SearchIcon, Settings2, SquareDashed, SquarePen, UserRound } from 'lucide-react';
 import { SCRATCH_WORKSPACE_ID, type Thread, type Workspace } from '@agent-plane/shared';
 import { act, useStore } from '../store';
-import { Button, Field, Header, inputCls, Kbd, StatusGlyph, timeAgo } from '../ui';
+import { Button, Field, Header, inputCls, Kbd, StatusGlyph, timeAgo, Page } from '../ui';
 import { Monogram, showLauncher } from '../launcher';
 import { ProviderLogo } from '../logos';
 import { worstWindow } from '../usage';
@@ -148,8 +148,8 @@ export function Home() {
           <Button variant="ghost-muted" size="icon" aria-label="Profiles" onClick={() => go({ name: 'profiles' })}><Settings2 /></Button>
         </div>
       } />
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="gutter lane flex flex-col gap-6 py-5">
+      <Page width="max-w-[46rem]">
+        <div className="flex flex-col gap-6">
           {profiles.length === 0 && (
             <section className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
               <div>
@@ -215,7 +215,7 @@ export function Home() {
             </div>
           </section>
         </div>
-      </div>
+      </Page>
     </div>
   );
 }

@@ -69,7 +69,8 @@ export function Dashboard({ id }: { id: string }) {
         }
       />
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className={`gutter mx-auto flex w-full max-w-[44rem] flex-col ${open.length ? 'pt-[12vh]' : 'min-h-full justify-center pb-[12vh]'}`}>
+        <div className="gutter mx-auto flex w-full max-w-[44rem] flex-col">
+          <div className={`flex flex-col justify-center ${open.length ? 'min-h-[calc(72dvh-44px)] pt-8' : 'min-h-[calc(100dvh-44px-env(safe-area-inset-top,0px))] pb-[8vh]'}`}>
           {editing && <div className="mb-6"><WorkspaceForm initial={ws} onDone={() => setEditing(false)} /></div>}
           {confirmDelete && (
             <div className="mb-6 flex flex-wrap items-center gap-2 rounded-lg border border-error/30 bg-error-surface px-3 py-2 text-[13px]">
@@ -88,15 +89,16 @@ export function Dashboard({ id }: { id: string }) {
 
           <Composer id="new-task" value={text} onText={setText} placeholder="Ask anything. Attach files or screenshots with the clip."
             onSubmit={start} canSubmit={ready && !busy} att={att} choice={choice} onChoice={setChoice} autoFocus rows={2} />
+          </div>
 
           {open.length > 0 && (
-            <section className="mt-12 flex flex-col">
+            <section className="flex flex-col">
               <h2 className="px-2 pb-1 text-xs text-faint">Open threads</h2>
               {open.map((t) => <ThreadRow key={t.id} t={t} />)}
             </section>
           )}
           {settled.length > 0 && (
-            <section className={`${open.length ? 'mt-6' : 'mt-12'} flex flex-col pb-12`}>
+            <section className={`${open.length ? 'mt-6' : ''} flex flex-col pb-12`}>
               <button onClick={() => setShowSettled((v) => !v)} className="flex items-center gap-1 self-start px-2 pb-1 text-xs text-faint hover:text-muted-foreground">
                 Settled <span className="tabular-nums">{settled.length}</span>
                 <ChevronRight className={`size-3 transition-transform ${showSettled ? 'rotate-90' : ''}`} />

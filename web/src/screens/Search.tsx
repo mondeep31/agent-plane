@@ -51,7 +51,9 @@ export function Search() {
           { id: 'files', label: 'Files', count: files?.length },
         ]} />
       </Header>
-      <div className="gutter pt-3 pb-2">
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className={`flex min-h-full flex-col ${term.length < 2 ? 'justify-center pb-[12vh]' : ''}`}>
+      <div className="gutter pt-4 pb-3">
         <div className="lane flex h-10 items-center gap-2 rounded-xl border border-input bg-card px-3 focus-within:border-foreground/25">
           <SearchIcon className="size-4 shrink-0 text-muted-foreground" />
           <input ref={input} id="search-input" type="search" value={q} onChange={(e) => setQ(e.target.value)}
@@ -60,10 +62,9 @@ export function Search() {
           {q && <button aria-label="Clear" onClick={() => setQ('')} className="text-muted-foreground hover:text-foreground"><X className="size-4" /></button>}
         </div>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="gutter lane pb-6">
           {term.length < 2 ? (
-            <p className="px-1 py-8 text-center text-[13px] text-muted-foreground">Type at least 2 characters.</p>
+            <p className="px-1 pt-2 text-center text-[13px] text-muted-foreground">Search threads, commands, tool output and the code in your projects. Type at least 2 characters.</p>
           ) : scope === 'threads' ? (
             loading && !hits ? <p className="shimmer px-1 py-8 text-center text-[13px]">Searching…</p>
             : !hits?.length ? <p className="px-1 py-8 text-center text-[13px] text-muted-foreground">No threads match “{term}”.{files?.length ? <> <button className="text-foreground underline underline-offset-2" onClick={() => setScope('files')}>{files.length} file match{files.length === 1 ? '' : 'es'}</button></> : null}</p>
@@ -100,6 +101,7 @@ export function Search() {
             : !files.length ? <p className="px-1 py-8 text-center text-[13px] text-muted-foreground">No files in your projects contain “{term}”.</p>
             : <FileResults hits={files} q={term} />
           )}
+        </div>
         </div>
       </div>
     </div>

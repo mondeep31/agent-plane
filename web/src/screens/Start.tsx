@@ -89,7 +89,8 @@ export function Start({ workspaceId }: { workspaceId?: string }) {
         }
       />
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className={`gutter mx-auto flex w-full max-w-[44rem] flex-col ${open.length ? 'pt-[14vh]' : 'min-h-full justify-center pb-[10vh]'}`}>
+        <div className="gutter mx-auto flex w-full max-w-[44rem] flex-col">
+          <div className={`flex flex-col justify-center ${open.length ? 'min-h-[calc(72dvh-44px)] pt-8' : 'min-h-[calc(100dvh-44px-env(safe-area-inset-top,0px))] pb-[8vh]'}`}>
           <div className="mb-6 flex flex-col items-center gap-2 text-center">
             <h1 className="text-[28px] leading-9 font-normal tracking-[-0.03em] text-balance sm:text-[34px] sm:leading-[42px]">
               {scratch ? 'What should we work on?' : <>What should we build in <ProjectPicker current={ws} projects={projects} onPick={pick} />?</>}
@@ -104,9 +105,10 @@ export function Start({ workspaceId }: { workspaceId?: string }) {
           <NotifyNudge />
           <Composer id="start" value={text} onText={setText} placeholder={scratch ? 'Ask anything.' : 'Ask anything. Attach files or screenshots with the clip.'}
             onSubmit={start} canSubmit={ready && !busy} att={att} choice={choice} onChoice={setChoice} autoFocus rows={2} />
+          </div>
 
           {open.length > 0 && (
-            <section className="mt-12 flex flex-col pb-12">
+            <section className="flex flex-col pb-12">
               <h2 className="px-2 pb-1 text-xs text-faint">Open in {scratch ? 'No project' : ws?.name}</h2>
               {open.map((t) => <RecentRow key={t.id} id={t.id} />)}
             </section>

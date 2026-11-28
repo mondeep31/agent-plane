@@ -4,7 +4,7 @@ import type { PermissionMode, PushDevice, Settings as SettingsT } from '@agent-p
 import { currentEndpoint, disable, enable, support } from '../notifications';
 import { ProviderLogo } from '../logos';
 import { act, useStore } from '../store';
-import { Button, Header, inputCls, MODE_LABEL, timeAgo } from '../ui';
+import { Button, Header, inputCls, MODE_LABEL, timeAgo, Page } from '../ui';
 import { rpc } from '../ws';
 
 const MODES: PermissionMode[] = ['supervised', 'accept_edits', 'full_access', 'read_only'];
@@ -132,8 +132,8 @@ export function Settings() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <Header title="Settings" back={() => go({ name: 'home' })} />
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="gutter mx-auto flex w-full max-w-3xl flex-col gap-6 py-6">
+      <Page width="max-w-3xl">
+        <div className="flex flex-col gap-6">
           <section className="flex flex-col gap-2">
             <h2 className="px-1 text-xs text-faint">New threads</h2>
             <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
@@ -202,7 +202,7 @@ export function Settings() {
             </button>
           </section>
         </div>
-      </div>
+      </Page>
     </div>
   );
 }

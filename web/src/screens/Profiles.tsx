@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState } from 'react';
 import { Check, Gauge, MoreHorizontal, Pencil, Plus, ScanSearch, UserCheck, X } from 'lucide-react';
 import type { Profile, ProfileActivity, ProviderKind } from '@agent-plane/shared';
 import { act, useStore } from '../store';
-import { Button, Field, Header, inputCls, Menu, MenuItem, PROVIDER_LABEL, timeAgo } from '../ui';
+import { Button, Field, Header, inputCls, Menu, MenuItem, PROVIDER_LABEL, timeAgo, Page } from '../ui';
 import { LimitBars, worstWindow } from '../usage';
 import { ProviderLogo } from '../logos';
 import { rpc } from '../ws';
@@ -49,8 +49,8 @@ export function Profiles() {
             <Button size="sm" onClick={() => setEditing({ name: '', provider: 'claude', env: {}, command: null, color: COLORS[profiles.length % COLORS.length] })}><Plus className="!size-3.5" />Add</Button>
           </div>
         )} />
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="gutter lane flex flex-col gap-4 py-3">
+      <Page width="max-w-[46rem]">
+        <div className="flex flex-col gap-4">
 
           {suggested && (
             <div className="overflow-hidden rounded-xl border border-dashed border-input">
@@ -140,7 +140,7 @@ export function Profiles() {
             </div>
           )}
         </div>
-      </div>
+      </Page>
     </div>
   );
 }
