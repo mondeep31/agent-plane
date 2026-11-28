@@ -41,9 +41,11 @@ Tokens live in `web/src/index.css` and are exposed to Tailwind as `bg-*`, `text-
 |---|---|---|
 | Idle | hollow ring | faint |
 | Working | spinning arc | foreground |
-| Needs approval | filled dot with halo | warning |
-| Error | filled square-ish dot | error |
+| Needs you (approval) | filled dot with halo | warning |
+| Failed | filled square (2px radius) | error |
 | Settled | check | faint |
+
+Implemented as `StatusGlyph` in `web/src/ui.tsx`. Labels: Idle, Working, Needs you, Failed, Settled.
 
 ## Typography
 - Sans: `-apple-system, BlinkMacSystemFont, "Inter Variable", system-ui`
@@ -85,3 +87,13 @@ Group labels: 11px, medium, muted, no uppercase.
 - **Row actions:** hidden until row hover/focus on desktop; always visible on touch.
 - **Composer:** 16px radius `card` with `input` border; textarea on top, a single toolbar row below (attach, agent picker, context meter, send).
 - **Kbd hints:** 20px chips, `muted` fill, `border` outline, 10px text.
+
+## Learnings from the first build pass (2026-11-28)
+- **Header carries a hairline** (`border-b`) and an optional second row for filter tabs; titles are 15/600.
+- **Thread list rows** put status on the left and a fixed-width meta column on the right (model or account, context %, time). Time sits under hover actions so rows never reflow.
+- **System notes** (model switch, restart) are centred dividers in `faint`. Only errors keep a filled box.
+- **Resolved approvals** collapse to one line: ✓/✕ + decision + command in mono. Pending approvals keep a full card with an amber border, never an amber fill.
+- **Working pill** above the composer states the state once ("Working 0:42" / "Waiting for your approval"); Stop lives only in the composer.
+- **Profiles** use one row shape for every account; secondary actions moved into a ⋯ menu; details expand inline.
+- `.reveal` hides row actions until hover on pointer devices and keeps them visible on touch.
+- Floating surfaces share `shadow-float` and a 160ms `pop-in`.
