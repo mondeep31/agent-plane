@@ -1,5 +1,5 @@
 // Thread manager: owns live provider sessions, persists every event, fans out to subscribers.
-import type { AgentEvent, ApprovalDecision, PermissionMode, ProviderKind, StoredEvent, Thread } from '@agent-plane/shared';
+import type { AgentEvent, ApprovalDecision, Attachment, PermissionMode, ProfileUsage, ProviderKind, StoredEvent, Thread } from '@agent-plane/shared';
 import type { Store } from './db';
 import { acpAdapter } from './providers/acp';
 import { claudeAdapter } from './providers/claude';
@@ -24,6 +24,7 @@ export interface HubListener {
   onEvent(e: StoredEvent): void;
   onThread(t: Thread): void;
   onThreadDeleted(id: string): void;
+  onLimits?(profileId: string, usage: ProfileUsage): void;
 }
 
 export class Hub {
@@ -68,7 +69,7 @@ export class Hub {
     if (event.type === 'approval_request') patch.status = 'awaiting_approval';
     if (event.type === 'approval_resolved') patch.status = 'running';
     if (event.type === 'text') patch.lastLine = event.text.slice(-200);
-    if (event.type === 'user') patch.lastLine = `› ${event.text.slice(0, 200)}`;
+    if (event.type === 'user') patch.lastLine = `› ${(event.text || event.attachments?.map((a) => a.name).join(', ') || '').slice(0, 200)}`;
     if (Object.keys(patch).length) this.pushThread(this.store.updateThread(threadId, patch));
   }
 
@@ -103,6 +104,11 @@ export class Hub {
             approvals.set(req.id, resolve);
             this.emit(threadId, { type: 'approval_request', ...req });
           }),
+          setUsage: (u) => {
+            const t2 = this.store.setThreadUsage(threadId, { ...u, updatedAt: Date.now() });
+            if (t2) this.pushThread(t2);
+          },
+          setLimits: (u) => this.recordLimits(profile.id, u),
         },
       });
       const live = { session, approvals };
@@ -111,6 +117,30 @@ export class Hub {
     })();
     this.starting.set(threadId, p);
     try { return await p; } finally { this.starting.delete(threadId); }
+  }
+
+  recordLimits(profileId: string, u: Omit<ProfileUsage, 'updatedAt'>) {
+    const prev = this.store.getLimits()[profileId];
+    // Live events carry only the window that changed; merge by label over the last snapshot.
+    const byLabel = new Map((prev?.windows ?? []).map((w) => [w.label, w]));
+    for (const w of u.windows) byLabel.set(w.label, w);
+    const usage: ProfileUsage = { plan: u.plan ?? prev?.plan ?? null, windows: [...byLabel.values()], updatedAt: Date.now() };
+    this.store.setLimits(profileId, usage);
+    for (const l of this.listeners) l.onLimits?.(profileId, usage);
+    return usage;
+  }
+
+  /** Ask the provider for a fresh plan-limit snapshot (Claude: usage API, Codex: rateLimits/read). */
+  async refreshLimits(profileId: string): Promise<ProfileUsage | null> {
+    const profile = this.store.getProfile(profileId);
+    if (!profile) throw new Error('profile not found');
+    const fresh = await this.adaptersMap[profile.provider].limits?.(profile);
+    if (!fresh) return this.store.getLimits()[profileId] ?? null;
+    // A full read replaces the snapshot rather than merging.
+    const usage: ProfileUsage = { ...fresh, updatedAt: Date.now() };
+    this.store.setLimits(profileId, usage);
+    for (const l of this.listeners) l.onLimits?.(profileId, usage);
+    return usage;
   }
 
   async closeSession(threadId: string) {
@@ -122,30 +152,30 @@ export class Hub {
   }
 
   // ---- commands ----
-  async create(workspaceId: string, profileId: string, text: string, mode?: PermissionMode): Promise<Thread> {
+  async create(workspaceId: string, profileId: string, text: string, mode?: PermissionMode, attachments?: Attachment[]): Promise<Thread> {
     const profile = this.store.getProfile(profileId);
     if (!profile) throw new Error('profile not found');
     const caps = this.adaptersMap[profile.provider].caps;
     const permissionMode = mode && caps.modes.includes(mode) ? mode : caps.modes[0];
     const t = this.store.insertThread({
-      workspaceId, profileId, title: titleFrom(text), providerSessionId: null, parentThreadId: null, forkPointSeq: null, permissionMode,
+      workspaceId, profileId, title: titleFrom(text || attachments?.[0]?.name || ''), providerSessionId: null, parentThreadId: null, forkPointSeq: null, permissionMode,
     });
     this.pushThread(t);
-    this.send(t.id, text).catch(() => {});
+    this.send(t.id, text, attachments).catch(() => {});
     return t;
   }
 
-  async send(threadId: string, text: string) {
+  async send(threadId: string, text: string, attachments?: Attachment[]) {
     const t = this.store.getThread(threadId);
     if (!t) throw new Error('thread not found');
     if (t.settledAt) this.pushThread(this.store.updateThread(threadId, { settledAt: null }));
     if (t.status === 'error') this.store.updateThread(threadId, { status: 'idle' });
-    this.emit(threadId, { type: 'user', text });
+    this.emit(threadId, attachments?.length ? { type: 'user', text, attachments } : { type: 'user', text });
     try {
       const live = await this.ensureLive(threadId);
       const prefix = this.pendingPrefix.get(threadId);
       this.pendingPrefix.delete(threadId);
-      await live.session.send(prefix ? buildHandoff(prefix, text) : text);
+      await live.session.send(prefix ? buildHandoff(prefix, text) : text, attachments);
     } catch (e: any) {
       this.emit(threadId, { type: 'error', message: e?.message ?? String(e) });
       this.emit(threadId, { type: 'turn_end', reason: 'error' });
