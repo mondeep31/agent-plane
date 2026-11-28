@@ -11,13 +11,14 @@
   --foreground: #18181b;
   --card: #ffffff;
   --popover: #ffffff;
-  --sidebar: #fafafa;
+  --sidebar: #f7f7f8;
   --muted: #f4f4f5;
-  --muted-foreground: #71717a;
-  --accent: #f4f4f5;
-  --border: #e4e4e7;
-  --input: #d4d4d8;
-  --message: color-mix(in srgb, #e4e4e7 55%, #f4f4f5);
+  --muted-foreground: #63636d;
+  --faint: #a1a1aa;
+  --accent: #efeff1;
+  --border: #e7e7ea;
+  --input: #d6d6da;
+  --message: #ececef;
   --primary: oklch(0.488 0.217 264);
   --primary-foreground: #ffffff;
   --success: #059669;
@@ -26,29 +27,33 @@
   --error: #dc2626;
   --error-surface: color-mix(in srgb, #ef4444 8%, transparent);
   --scrollbar: rgb(0 0 0 / 15%);
+  --shadow-float: 0 1px 0 rgb(0 0 0 / 3%), 0 16px 40px -12px rgb(0 0 0 / 18%);
+  --ease-out: cubic-bezier(0.32, 0.72, 0, 1);
 }
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
     --background: #000000;
-    --foreground: #f5f5f5;
-    --card: color-mix(in srgb, #0a0a0a 97%, #ffffff);
-    --popover: color-mix(in srgb, #0a0a0a 95%, #ffffff);
-    --sidebar: color-mix(in srgb, #0a0a0a 97%, #ffffff);
+    --foreground: #ededed;
+    --card: #0d0d0d;
+    --popover: #141414;
+    --sidebar: #0a0a0a;
     --muted: rgb(255 255 255 / 3%);
-    --muted-foreground: #a3a3a3;
-    --accent: rgb(255 255 255 / 5%);
+    --muted-foreground: #8f8f8f;
+    --faint: #5c5c5c;
+    --accent: rgb(255 255 255 / 6%);
     --border: rgb(255 255 255 / 8%);
-    --input: rgb(255 255 255 / 11%);
-    --message: color-mix(in srgb, #0a0a0a 90%, #ffffff);
+    --input: rgb(255 255 255 / 12%);
+    --message: #1a1a1a;
     --primary: oklch(0.571 0.21 264);
     --primary-foreground: #ffffff;
     --success: #34d399;
     --warning: #fbbf24;
-    --warning-surface: color-mix(in srgb, #f59e0b 14%, transparent);
+    --warning-surface: color-mix(in srgb, #f59e0b 12%, transparent);
     --error: #f87171;
-    --error-surface: color-mix(in srgb, #ef4444 14%, transparent);
-    --scrollbar: rgb(255 255 255 / 22%);
+    --error-surface: color-mix(in srgb, #ef4444 12%, transparent);
+    --scrollbar: rgb(255 255 255 / 20%);
+    --shadow-float: 0 0 0 1px rgb(255 255 255 / 4%), 0 20px 48px -12px rgb(0 0 0 / 80%);
   }
 }
 
@@ -60,6 +65,7 @@
   --color-sidebar: var(--sidebar);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
+  --color-faint: var(--faint);
   --color-accent: var(--accent);
   --color-border: var(--border);
   --color-input: var(--input);
@@ -75,6 +81,8 @@
   --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
   --text-2xs: 0.6875rem;
   --text-2xs--line-height: 1rem;
+  --shadow-float: var(--shadow-float);
+  --ease-out: var(--ease-out);
 }
 
 html, body, #root { height: 100%; }
@@ -100,6 +108,22 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, [contentedita
 .gutter { padding-left: max(12px, env(safe-area-inset-left, 0px)); padding-right: max(12px, env(safe-area-inset-right, 0px)); }
 @media (min-width: 640px) { .gutter { padding-left: max(20px, env(safe-area-inset-left, 0px)); padding-right: max(20px, env(safe-area-inset-right, 0px)); } }
 .lane { width: 100%; max-width: 46rem; margin-inline: auto; }
+.lane-wide { width: 100%; max-width: 60rem; margin-inline: auto; }
+
+/* Row actions: revealed on hover/focus where a pointer can hover; always shown on touch. */
+@media (hover: hover) {
+  .reveal { opacity: 0; transition: opacity 120ms var(--ease-out); }
+  .group:hover .reveal, .group:focus-within .reveal, .reveal:focus-within { opacity: 1; }
+}
+
+/* Popovers, menus and palettes enter with a short lift. */
+.pop-in { animation: pop-in 160ms var(--ease-out); }
+@keyframes pop-in { from { opacity: 0; transform: translateY(4px) scale(0.985); } }
+
+/* Status glyphs */
+.glyph-spin { animation: spin 0.9s linear infinite; transform-origin: center; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.glyph-halo { box-shadow: 0 0 0 3px color-mix(in srgb, var(--warning) 22%, transparent); }
 
 .prose-msg { white-space: pre-wrap; word-break: break-word; line-height: 1.6; }
 
@@ -146,4 +170,7 @@ mark.hit { background: color-mix(in srgb, var(--warning) 30%, transparent); colo
 @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 .pulse-dot { animation: pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .3; } }
-@media (prefers-reduced-motion: reduce) { .shimmer, .pulse-dot { animation: none; } .shimmer { color: var(--muted-foreground); } }
+@media (prefers-reduced-motion: reduce) {
+  .shimmer, .pulse-dot, .glyph-spin, .pop-in { animation: none; }
+  .shimmer { color: var(--muted-foreground); }
+}
