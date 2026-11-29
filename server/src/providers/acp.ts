@@ -1,10 +1,10 @@
 // Generic Agent Client Protocol (https://agentclientprotocol.com) client over stdio.
 // profile.command is the full command line, e.g. "gemini --experimental-acp".
 import { readFile, writeFile } from 'node:fs/promises';
-import type { ModelOption, Profile } from '@agent-plane/shared';
+import type { ComposerCommands, ModelOption, Profile } from '@agent-plane/shared';
 import { JsonRpcPeer } from './jsonrpc';
 import { acpContentDiff } from './diff';
-import { asText, attachmentNote, isImage, profileEnv, resolveBin, truncate, type ProviderAdapter, type ProviderSession, type StartOpts } from './types';
+import { asText, attachmentNote, isImage, NO_COMMANDS, profileEnv, resolveBin, truncate, type ProviderAdapter, type ProviderSession, type StartOpts } from './types';
 
 function splitCommand(cmd: string): string[] {
   return (cmd.match(/"[^"]*"|'[^']*'|\S+/g) ?? []).map((s) => s.replace(/^["']|["']$/g, ''));
@@ -33,6 +33,17 @@ async function connect(profile: Profile, cwd?: string) {
     clientCapabilities: { fs: { readTextFile: true, writeTextFile: true }, terminal: false },
   });
   return { peer, init };
+}
+
+/** ACP `available_commands_update` → composer list. ACP agents run commands sent as "/name args". */
+export function acpCommands(list: { name: string; description?: string; input?: { hint?: string } | null }[]): ComposerCommands {
+  return {
+    commands: list.filter((c) => c?.name).map((c) => ({
+      kind: 'command' as const, name: c.name, insert: `/${c.name} `,
+      ...(c.description ? { description: c.description } : {}), ...(c.input?.hint ? { argumentHint: c.input.hint } : {}),
+    })),
+    skills: [], skillPrefix: '/', supported: true,
+  };
 }
 
 export const acpAdapter: ProviderAdapter = {
@@ -82,6 +93,9 @@ export const acpAdapter: ProviderAdapter = {
           return;
         case 'config_option_update':
           if (Array.isArray(u.configOptions)) configOptions = u.configOptions;
+          return;
+        case 'available_commands_update':
+          if (Array.isArray(u.availableCommands)) o.cb.setCommands?.(acpCommands(u.availableCommands));
           return;
         case 'tool_call':
           msgN++;
@@ -144,6 +158,11 @@ export const acpAdapter: ProviderAdapter = {
       async setModel(m, e) { await applyModel(m, e); },
       async close() { peer.kill(); },
     };
+  },
+
+  // ACP agents announce commands only inside a running session (see available_commands_update).
+  async commands(): Promise<ComposerCommands> {
+    return NO_COMMANDS('This agent lists its commands once a thread is running. Send a first message, then type / again.');
   },
 
   async models(profile): Promise<ModelOption[]> {

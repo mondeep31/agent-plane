@@ -1,7 +1,7 @@
 // Cursor via `cursor-agent -p --output-format stream-json`, one process per turn, resumed by chat id.
 // Headless Cursor has no interactive approvals: read_only (no --force) or full_access (--force).
-import type { ModelOption, Profile } from '@agent-plane/shared';
-import { attachmentNote, profileEnv, resolveBin, truncate, type ProviderAdapter, type ProviderSession, type StartOpts } from './types';
+import type { ComposerCommands, ModelOption, Profile } from '@agent-plane/shared';
+import { attachmentNote, NO_COMMANDS, profileEnv, resolveBin, truncate, type ProviderAdapter, type ProviderSession, type StartOpts } from './types';
 
 function describeToolCall(tc: any): { name: string; input: string } {
   const key = tc && Object.keys(tc)[0];
@@ -43,6 +43,10 @@ export const cursorAdapter: ProviderAdapter = {
     fork: 'handoff',
     modes: ['full_access', 'read_only'],
     note: 'Cursor headless mode cannot ask for approvals: Full access auto-runs tools, Read only blocks edits/commands.',
+  },
+
+  async commands(): Promise<ComposerCommands> {
+    return NO_COMMANDS("Cursor's headless mode doesn't run slash commands or skills. Describe the task instead.");
   },
 
   async start(o: StartOpts): Promise<ProviderSession> {

@@ -1,6 +1,6 @@
 // Codex via `codex app-server` (JSON-RPC over stdio). One app-server per profile (CODEX_HOME),
 // shared by all threads of that profile; notifications are routed by threadId.
-import type { ApprovalDecision, LimitWindow, ModelOption, PermissionMode, Profile } from '@agent-plane/shared';
+import type { ApprovalDecision, ComposerCommands, ComposerItem, LimitWindow, ModelOption, PermissionMode, Profile } from '@agent-plane/shared';
 import { codexChangesDiff } from './diff';
 import { JsonRpcPeer } from './jsonrpc';
 import { attachmentNote, isImage, profileEnv, resolveBin, truncate, type ProviderAdapter, type ProviderSession, type StartOpts } from './types';
@@ -84,6 +84,36 @@ function decisionToCodex(d: ApprovalDecision) {
   return d === 'allow' ? 'accept' : d === 'allow_session' ? 'acceptForSession' : 'decline';
 }
 
+type CodexSkill = { name: string; description?: string; shortDescription?: string | null; path: string; enabled?: boolean; interface?: { shortDescription?: string | null } | null };
+
+/** Codex skills from `skills/list`, for the composer's $ menu. */
+export function codexSkillItems(entries: { skills?: CodexSkill[] }[]): ComposerItem[] {
+  const seen = new Set<string>();
+  const out: ComposerItem[] = [];
+  for (const e of entries) for (const sk of e.skills ?? []) {
+    if (sk.enabled === false || seen.has(sk.name)) continue;
+    seen.add(sk.name);
+    const description = sk.interface?.shortDescription || sk.shortDescription || sk.description;
+    out.push({ kind: 'skill', name: sk.name, insert: `$${sk.name} `, ...(description ? { description } : {}) });
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** `$name` tokens in a message that match a known skill, sent to Codex as structured skill inputs. */
+export function skillInputs(text: string, known: Map<string, string>): { type: 'skill'; name: string; path: string }[] {
+  const out: { type: 'skill'; name: string; path: string }[] = [];
+  for (const m of text.matchAll(/(?:^|\s)\$([A-Za-z0-9][\w.:-]*)/g)) {
+    const path = known.get(m[1]);
+    if (path && !out.some((x) => x.name === m[1])) out.push({ type: 'skill', name: m[1], path });
+  }
+  return out;
+}
+
+async function listSkills(srv: CodexServer, cwd: string): Promise<CodexSkill[]> {
+  const r: any = await srv.peer.request('skills/list', { cwds: [cwd] });
+  return (r?.data ?? []).flatMap((e: any) => e.skills ?? []);
+}
+
 export const codexAdapter: ProviderAdapter = {
   kind: 'codex',
   caps: { fork: 'native', modes: ['supervised', 'accept_edits', 'full_access', 'read_only'] },
@@ -104,6 +134,12 @@ export const codexAdapter: ProviderAdapter = {
 
     let currentTurn: string | null = null;
     let lastCompletedTurn: string | null = null;
+    // Skill name → SKILL.md path, so `$skill` in a message becomes a real skill input.
+    let skills: Map<string, string> | null = null;
+    const knownSkills = async () => {
+      if (!skills) skills = new Map((await listSkills(srv, o.cwd).catch(() => [])).filter((s) => s.enabled !== false).map((s) => [s.name, s.path]));
+      return skills;
+    };
 
     srv.routes.set(threadId, {
       onNotify(method, p) {
@@ -175,6 +211,7 @@ export const codexAdapter: ProviderAdapter = {
         o.cb.emit({ type: 'turn_start' });
         const input: any[] = [{ type: 'text', text: text + attachmentNote(atts, isImage), text_elements: [] }];
         for (const a of atts ?? []) if (isImage(a)) input.push({ type: 'localImage', path: a.path });
+        if (text.includes('$')) input.push(...skillInputs(text, await knownSkills()));
         // model/effort ride on every turn, so a switch applies to the next message in the same thread.
         await srv.peer.request('turn/start', {
           threadId, input, approvalPolicy: MODES[mode].approvalPolicy,
@@ -191,6 +228,15 @@ export const codexAdapter: ProviderAdapter = {
         await srv.peer.request('thread/unsubscribe', { threadId }).catch(() => {});
         void lastCompletedTurn;
       },
+    };
+  },
+
+  async commands(profile, cwd): Promise<ComposerCommands> {
+    const srv = await serverFor(profile);
+    const skills = codexSkillItems([{ skills: await listSkills(srv, cwd) }]);
+    return {
+      commands: [], skills, skillPrefix: '$', supported: true,
+      ...(skills.length ? {} : { note: 'No Codex skills found. Add them under ~/.codex/skills or .agents/skills in the project.' }),
     };
   },
 

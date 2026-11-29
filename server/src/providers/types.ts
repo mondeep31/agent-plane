@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
-import type { AgentEvent, ApprovalDecision, Attachment, ContextUsage, ModelOption, PermissionMode, Profile, ProfileUsage, ProviderCaps, ProviderKind } from '@agent-plane/shared';
+import type { AgentEvent, ApprovalDecision, Attachment, ComposerCommands, ContextUsage, ModelOption, PermissionMode, Profile, ProfileUsage, ProviderCaps, ProviderKind } from '@agent-plane/shared';
 
 export interface SessionCallbacks {
   emit: (e: AgentEvent) => void;
@@ -12,6 +12,8 @@ export interface SessionCallbacks {
   setUsage: (u: Omit<ContextUsage, 'updatedAt'>) => void;
   /** Account-wide plan limits seen on this session (applies to the whole profile). */
   setLimits: (u: Omit<ProfileUsage, 'updatedAt'>) => void;
+  /** The agent pushed a new command/skill list for this session (ACP, Claude). */
+  setCommands?: (c: ComposerCommands) => void;
 }
 
 export interface StartOpts {
@@ -47,7 +49,11 @@ export interface ProviderAdapter {
   limits?(profile: Profile): Promise<Omit<ProfileUsage, 'updatedAt'> | null>;
   /** Models this account can use, as reported by the agent. */
   models?(profile: Profile): Promise<ModelOption[]>;
+  /** Skills and slash commands available in a folder, for the composer's $ and / menus. */
+  commands?(profile: Profile, cwd: string): Promise<ComposerCommands>;
 }
+
+export const NO_COMMANDS = (note?: string): ComposerCommands => ({ commands: [], skills: [], skillPrefix: '/', supported: false, note });
 
 const IMAGE_MIME = /^image\/(png|jpe?g|gif|webp)$/;
 export const isImage = (a: Attachment) => IMAGE_MIME.test(a.mime);

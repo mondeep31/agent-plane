@@ -103,7 +103,7 @@ export function Start({ workspaceId }: { workspaceId?: string }) {
           </div>
 
           <NotifyNudge />
-          <Composer id="start" value={text} onText={setText} placeholder={scratch ? 'Ask anything.' : 'Ask anything. Attach files or screenshots with the clip.'}
+          <Composer id="start" value={text} onText={setText} placeholder={scratch ? 'Ask anything. / commands' : 'Ask anything. @ files, $ skills, / commands'} workspaceId={wsId} filesEnabled={!scratch}
             onSubmit={start} canSubmit={ready && !busy} att={att} choice={choice} onChoice={setChoice} autoFocus rows={2} />
           </div>
 

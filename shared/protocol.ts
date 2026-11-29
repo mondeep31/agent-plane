@@ -109,6 +109,27 @@ export interface ModelOption {
   isDefault?: boolean;
 }
 
+/** A row in the composer's @ / $ / / menus. */
+export interface ComposerItem {
+  kind: 'file' | 'skill' | 'command';
+  name: string;
+  description?: string;
+  argumentHint?: string;
+  /** Text that replaces the typed token, e.g. "@src/app.ts ", "/compact ", "$frontend-skill ". */
+  insert: string;
+}
+
+/** Skills and slash commands an agent offers in a workspace. */
+export interface ComposerCommands {
+  commands: ComposerItem[];
+  skills: ComposerItem[];
+  /** Which character the agent uses to call a skill. */
+  skillPrefix: '/' | '$';
+  /** False when the agent has no commands or skills agent-plane can run (shows a note instead). */
+  supported: boolean;
+  note?: string;
+}
+
 export interface ActivityBucket { sessions: number; tokens: number; costUsd: number }
 /** Sessions and tokens on this account over a window, split by where they ran. */
 export interface ProfileActivity {
@@ -186,6 +207,10 @@ export interface RpcMethods {
   'profile.limits': { params: { id: string }; result: ProfileUsage | null };
   'search': { params: { query: string; workspaceId?: string }; result: SearchHit[] };
   'search.files': { params: { query: string; workspaceId?: string }; result: FileHit[] };
+  /** Fuzzy file paths in a workspace for the composer's @ menu. */
+  'composer.files': { params: { workspaceId: string; query: string }; result: ComposerItem[] };
+  /** Skills and slash commands for the composer's $ and / menus. */
+  'composer.commands': { params: { profileId: string; workspaceId?: string; threadId?: string; refresh?: boolean }; result: ComposerCommands };
 }
 export interface SearchHit {
   threadId: string;

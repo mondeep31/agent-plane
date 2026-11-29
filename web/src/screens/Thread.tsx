@@ -3,7 +3,7 @@ import {
   Check, ChevronRight, CircleAlert, FilePen, GitBranch, Globe, Loader2, MoreHorizontal,
   Pencil, RotateCcw, ShieldAlert, SquareTerminal, Trash2, Wrench, X,
 } from 'lucide-react';
-import type { Attachment, StoredEvent, Thread } from '@agent-plane/shared';
+import { SCRATCH_WORKSPACE_ID, type Attachment, type StoredEvent, type Thread } from '@agent-plane/shared';
 import { SentAttachments, useAttachments } from '../attach';
 import { Composer } from '../composer';
 import { Monogram } from '../launcher';
@@ -380,7 +380,8 @@ function ReplyBox({ threadId, busy, thread, onChoice }: { threadId: string; busy
     <div className="safe-bottom gutter pt-1">
       <div className="mx-auto w-full max-w-[44rem]">
         <Composer id="composer" value={text} onText={setText} rows={1}
-          placeholder={busy ? 'Send a follow-up…' : 'Reply…'}
+          placeholder={busy ? 'Send a follow-up…' : 'Reply… @ files, $ skills, / commands'}
+          workspaceId={thread.workspaceId} threadId={threadId} filesEnabled={thread.workspaceId !== SCRATCH_WORKSPACE_ID}
           onSubmit={send} canSubmit={canSend} busy={busy} onStop={() => act(rpc('thread.interrupt', { threadId }))}
           att={att} usage={thread.usage}
           choice={{ profileId: thread.profileId, model: thread.model, effort: thread.effort, mode: thread.permissionMode }}

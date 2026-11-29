@@ -1,7 +1,7 @@
 // Claude Code via the official Agent SDK. Each profile = its own CLAUDE_CONFIG_DIR.
 import { query, type CanUseTool, type PermissionMode as ClaudeMode, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { readFile } from 'node:fs/promises';
-import type { Attachment, LimitWindow, ModelOption, PermissionMode, Profile } from '@agent-plane/shared';
+import type { Attachment, ComposerCommands, ComposerItem, LimitWindow, ModelOption, PermissionMode, Profile } from '@agent-plane/shared';
 import { claudeToolDiff } from './diff';
 import { asText, attachmentNote, isImage, profileEnv, resolveBin, truncate, type ProviderAdapter, type ProviderSession, type StartOpts } from './types';
 
@@ -98,6 +98,39 @@ function describeTool(name: string, input: Record<string, unknown>): { title: st
   return { title: name, detail: truncate(JSON.stringify(input, null, 2)) };
 }
 
+/**
+ * Built-in commands that only drive Claude Code's terminal UI, or that agent-plane already covers
+ * with its own controls (model, effort, rename). They do nothing useful from a phone.
+ */
+const TERMINAL_ONLY = new Set([
+  'clear', 'color', 'config', 'heapdump', 'model', 'effort', 'fast', 'focus', 'import', 'rename', 'output-style',
+  'auto-mode-setup', 'autocompact', 'team-onboarding', 'design-consent', 'design-revoke', 'list-agents', 'agents',
+  'mcp', 'keybindings-help', 'statusline', 'theme', 'vim', 'terminal-setup', 'exit', 'quit', 'resume', 'login', 'logout',
+  'ide', 'permissions', 'hooks', 'workflow-launch-exec', 'memory', 'add-dir', 'doctor', 'upgrade', 'bug', 'feedback', 'release-notes', 'privacy-settings',
+]);
+
+type SdkCommand = { name: string; description?: string; argumentHint?: string; builtin?: boolean };
+
+/** Split the SDK's command list into skills and commands for the composer menus. */
+export function splitClaudeCommands(all: SdkCommand[], skillNames: Set<string>, terminalOnly: Iterable<string> = []): ComposerCommands {
+  const hidden = new Set([...TERMINAL_ONLY, ...terminalOnly]);
+  const seen = new Set<string>();
+  const commands: ComposerItem[] = [], skills: ComposerItem[] = [];
+  for (const c of all) {
+    if (!c.name || c.name.startsWith('_') || seen.has(c.name)) continue;
+    seen.add(c.name);
+    const isSkill = skillNames.has(c.name);
+    if (!isSkill && hidden.has(c.name)) continue;
+    const item: ComposerItem = {
+      kind: isSkill ? 'skill' : 'command', name: c.name, insert: `/${c.name} `,
+      ...(c.description ? { description: c.description } : {}), ...(c.argumentHint ? { argumentHint: c.argumentHint } : {}),
+    };
+    (isSkill ? skills : commands).push(item);
+  }
+  const byName = (a: ComposerItem, b: ComposerItem) => a.name.localeCompare(b.name);
+  return { commands: commands.sort(byName), skills: skills.sort(byName), skillPrefix: '/', supported: true };
+}
+
 export const claudeAdapter: ProviderAdapter = {
   kind: 'claude',
   caps: { fork: 'native', modes: ['supervised', 'accept_edits', 'full_access', 'read_only'] },
@@ -155,6 +188,10 @@ export const claudeAdapter: ProviderAdapter = {
     }
     function handle(m: SDKMessage) {
       if ('session_id' in m && m.session_id) o.cb.setSessionId(m.session_id);
+      if (m.type === 'system' && (m as any).subtype === 'commands_changed' && o.cb.setCommands) {
+        const all: SdkCommand[] = (m as any).commands ?? [];
+        q.reloadSkills().then((r: any) => o.cb.setCommands!(splitClaudeCommands(all, new Set((r?.skills ?? []).map((x: any) => x.name)))), () => {});
+      }
       switch (m.type) {
         case 'stream_event': {
           const ev: any = m.event;
@@ -247,6 +284,24 @@ export const claudeAdapter: ProviderAdapter = {
         efforts: m.supportedEffortLevels ?? [],
         isDefault: i === defIdx,
       }));
+    } finally {
+      input.end();
+      q.close();
+    }
+  },
+
+  async commands(profile: Profile, cwd: string): Promise<ComposerCommands> {
+    const input = new InputQueue();
+    // Same setting sources as a real session, so the folder's .claude/skills and commands show up.
+    const q = query({
+      prompt: input,
+      options: { cwd, env: profileEnv(profile), settingSources: ['user', 'project', 'local'], pathToClaudeCodeExecutable: claudeExecutable(profile) } as any,
+    });
+    try {
+      const timeout = new Promise<never>((_, rej) => setTimeout(() => rej(new Error('Timed out listing Claude commands')), 20000));
+      const init: any = await Promise.race([q.initializationResult(), timeout]);
+      const skills: any = await Promise.race([q.reloadSkills(), timeout]).catch(() => ({ skills: [] }));
+      return splitClaudeCommands(init.commands ?? [], new Set((skills.skills ?? []).map((x: any) => x.name)));
     } finally {
       input.end();
       q.close();

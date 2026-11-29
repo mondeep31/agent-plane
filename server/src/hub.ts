@@ -1,12 +1,12 @@
 // Thread manager: owns live provider sessions, persists every event, fans out to subscribers.
-import type { AgentEvent, ApprovalDecision, Attachment, ModelOption, PermissionMode, ProfileUsage, ProviderKind, StoredEvent, Thread } from '@agent-plane/shared';
+import type { AgentEvent, ApprovalDecision, Attachment, ComposerCommands, ModelOption, PermissionMode, ProfileUsage, ProviderKind, StoredEvent, Thread } from '@agent-plane/shared';
 import type { Store } from './db';
 import { acpAdapter } from './providers/acp';
 import { claudeAdapter } from './providers/claude';
 import { codexAdapter } from './providers/codex';
 import { cursorAdapter } from './providers/cursor';
 import { buildHandoff } from './providers/handoff';
-import type { ProviderAdapter, ProviderSession } from './providers/types';
+import { NO_COMMANDS, type ProviderAdapter, type ProviderSession } from './providers/types';
 
 export const adapters: Record<ProviderKind, ProviderAdapter> = {
   claude: claudeAdapter,
@@ -109,6 +109,7 @@ export class Hub {
             if (t2) this.pushThread(t2);
           },
           setLimits: (u) => this.recordLimits(profile.id, u),
+          setCommands: (c) => { this.sessionCommands.set(threadId, c); },
         },
       });
       const live = { session, approvals };
@@ -147,6 +148,7 @@ export class Hub {
     const l = this.live.get(threadId);
     if (!l) return;
     this.live.delete(threadId);
+    this.sessionCommands.delete(threadId);
     for (const r of l.approvals.values()) r('deny');
     await l.session.close().catch(() => {});
   }
@@ -211,6 +213,30 @@ export class Hub {
     const list = (await this.adaptersMap[profile.provider].models?.(profile)) ?? [];
     this.modelCache.set(profileId, { at: Date.now(), list });
     return list;
+  }
+
+  private commandCache = new Map<string, { at: number; value: Promise<ComposerCommands> }>();
+  /** Lists a live session pushed itself (ACP agents only announce commands this way). */
+  private sessionCommands = new Map<string, ComposerCommands>();
+
+  /**
+   * Skills and slash commands for the composer. A live session's own list wins; otherwise ask the
+   * agent for the workspace folder, cached for 10 minutes per profile and folder.
+   */
+  async commands(profileId: string, cwd: string | null, threadId?: string, refresh = false): Promise<ComposerCommands> {
+    const profile = this.store.getProfile(profileId);
+    if (!profile) throw new Error('profile not found');
+    const pushed = threadId ? this.sessionCommands.get(threadId) : undefined;
+    if (pushed && !refresh) return pushed;
+    const adapter = this.adaptersMap[profile.provider];
+    if (!adapter.commands) return NO_COMMANDS();
+    const key = `${profileId}\0${cwd ?? ''}`;
+    const hit = this.commandCache.get(key);
+    if (hit && !refresh && Date.now() - hit.at < 10 * 60_000) return hit.value;
+    const value = adapter.commands(profile, cwd ?? process.cwd());
+    this.commandCache.set(key, { at: Date.now(), value });
+    value.catch(() => this.commandCache.delete(key));
+    return value;
   }
 
   /** Switch model/effort for a thread. A live session switches in place; otherwise it applies when the session starts. */

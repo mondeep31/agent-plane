@@ -8,7 +8,7 @@ import { detectProfiles } from './detect';
 import { createProject, githubLogin, projectsDir, revealInFinder } from './projects';
 import { getSettings, updateSettings } from './settings';
 import { profileActivity } from './activity';
-import { searchFiles } from './filesearch';
+import { composerFiles, searchFiles } from './filesearch';
 import { vapidKeys, type NotificationService } from './push';
 import { SCRATCH_WORKSPACE_ID } from '@agent-plane/shared';
 import { adapters, type Hub } from './hub';
@@ -67,6 +67,14 @@ export function makeHandlers(store: Store, hub: Hub, notify: NotificationService
     'search': ({ query, workspaceId }) => store.search(query, workspaceId),
     'search.files': ({ query, workspaceId }) =>
       searchFiles(store.listWorkspaces().filter((w) => w.id !== SCRATCH_WORKSPACE_ID && (!workspaceId || w.id === workspaceId)), query),
+    'composer.files': async ({ workspaceId, query }) => {
+      const ws = store.getWorkspace(workspaceId);
+      return ws && ws.id !== SCRATCH_WORKSPACE_ID ? composerFiles(ws, query) : [];
+    },
+    'composer.commands': ({ profileId, workspaceId, threadId, refresh }) => {
+      const wsId = workspaceId ?? (threadId ? store.getThread(threadId)?.workspaceId : undefined);
+      return hub.commands(profileId, wsId ? store.getWorkspace(wsId)?.cwd ?? null : null, threadId, refresh);
+    },
 
     'profile.upsert': (p, ctx) => { const r = store.upsertProfile(p); ctx.broadcastState(); return r; },
     'profile.delete': (p, ctx) => { store.deleteProfile(p.id); ctx.broadcastState(); return {}; },

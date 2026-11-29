@@ -87,7 +87,7 @@ export function Dashboard({ id }: { id: string }) {
             <p className="font-mono text-xs text-faint">{ws.cwd.replace(/^\/Users\/[^/]+/, '~')}</p>
           </div>
 
-          <Composer id="new-task" value={text} onText={setText} placeholder="Ask anything. Attach files or screenshots with the clip."
+          <Composer id="new-task" value={text} onText={setText} placeholder="Ask anything. @ files, $ skills, / commands" workspaceId={id}
             onSubmit={start} canSubmit={ready && !busy} att={att} choice={choice} onChoice={setChoice} autoFocus rows={2} />
           </div>
 

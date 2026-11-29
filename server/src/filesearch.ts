@@ -1,7 +1,7 @@
 // Search project files on disk with ripgrep (respects .gitignore), falling back to git grep.
 import { existsSync } from 'node:fs';
 import { relative } from 'node:path';
-import type { FileHit, Workspace } from '@agent-plane/shared';
+import type { ComposerItem, FileHit, Workspace } from '@agent-plane/shared';
 import { searchPath } from './providers/types';
 
 const PER_WS = 40;
@@ -17,12 +17,16 @@ async function run(cmd: string[], cwd: string): Promise<{ code: number; out: str
 
 const rg = () => Bun.which('rg', { PATH: searchPath() });
 
+async function listPaths(cwd: string): Promise<string[]> {
+  const bin = rg();
+  const { out } = bin ? await run([bin, '--files', '--hidden', '-g', '!.git'], cwd) : await run(['git', 'ls-files'], cwd);
+  return out.split('\n').filter(Boolean);
+}
+
 /** File names containing the query. */
 async function nameHits(ws: Workspace, q: string): Promise<FileHit[]> {
-  const bin = rg();
-  const { out } = bin ? await run([bin, '--files', '--hidden', '-g', '!.git'], ws.cwd) : await run(['git', 'ls-files'], ws.cwd);
   const lower = q.toLowerCase();
-  return out.split('\n').filter((f) => f && f.toLowerCase().includes(lower)).slice(0, 10)
+  return (await listPaths(ws.cwd)).filter((f) => f.toLowerCase().includes(lower)).slice(0, 10)
     .map((path) => ({ workspaceId: ws.id, path, line: null, snippet: '' }));
 }
 
@@ -58,4 +62,68 @@ export async function searchFiles(workspaces: Workspace[], query: string): Promi
     return [...names, ...contents];
   }));
   return results.flat().slice(0, 120);
+}
+
+// ---- composer @ menu ----
+
+const pathCache = new Map<string, { at: number; paths: Promise<string[]> }>();
+const PATH_TTL = 30_000;
+
+/** The workspace's file list, cached briefly so each keystroke doesn't re-walk the tree. */
+function cachedPaths(cwd: string): Promise<string[]> {
+  const hit = pathCache.get(cwd);
+  if (hit && Date.now() - hit.at < PATH_TTL) return hit.paths;
+  const paths = listPaths(cwd).catch(() => [] as string[]);
+  pathCache.set(cwd, { at: Date.now(), paths });
+  return paths;
+}
+
+/**
+ * Score a path against a query: characters must appear in order. Matches in the file name beat
+ * matches in folders, consecutive and word-start matches score higher, and shorter paths win ties.
+ * Returns null when the path doesn't match.
+ */
+export function fuzzyScore(path: string, query: string): number | null {
+  const q = query.toLowerCase().replace(/^@/, '');
+  if (!q) return -path.split('/').length * 10 - path.length / 100;
+  const p = path.toLowerCase();
+  const base = p.lastIndexOf('/') + 1;
+  if (p.slice(base).startsWith(q)) return 1000 - p.length;
+  if (p.slice(base).includes(q)) return 800 - p.length;
+  if (p.includes(q)) return 600 - p.length;
+  let score = 0, i = 0, prev = -2;
+  for (const ch of q) {
+    const at = p.indexOf(ch, i);
+    if (at < 0) return null;
+    if (at === prev + 1) score += 5;
+    if (at === 0 || '/_-. '.includes(p[at - 1])) score += 8;
+    if (at >= base) score += 3;
+    prev = at;
+    i = at + 1;
+  }
+  return score - p.length / 10;
+}
+
+export function rankPaths(paths: string[], query: string, limit = 20): string[] {
+  const scored: { path: string; s: number }[] = [];
+  for (const path of paths) {
+    const s = fuzzyScore(path, query);
+    if (s !== null) scored.push({ path, s });
+  }
+  return scored.sort((a, b) => b.s - a.s).slice(0, limit).map((x) => x.path);
+}
+
+/** Files for the composer's @ menu. An empty query lists the shallowest files. */
+export async function composerFiles(ws: Workspace, query: string): Promise<ComposerItem[]> {
+  if (!existsSync(ws.cwd)) return [];
+  const paths = await cachedPaths(ws.cwd);
+  return rankPaths(paths, query.trim()).map((path) => {
+    const slash = path.lastIndexOf('/');
+    return {
+      kind: 'file' as const,
+      name: path.slice(slash + 1),
+      description: slash > 0 ? path.slice(0, slash) : undefined,
+      insert: `@${/\s/.test(path) ? `"${path}"` : path} `,
+    };
+  });
 }
