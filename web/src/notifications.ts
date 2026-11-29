@@ -10,7 +10,7 @@ const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.p
 const isStandalone = () => window.matchMedia?.('(display-mode: standalone)').matches || (navigator as any).standalone === true;
 
 export function support(): Support {
-  if (!window.isSecureContext) return { ok: false, reason: 'Open agent-plane over HTTPS (your Tailscale address) to get notifications here.' };
+  if (!window.isSecureContext) return { ok: false, reason: 'Open agent-plane over HTTPS (your tunnel hostname) to get notifications here.' };
   if (isIOS() && !isStandalone()) return { ok: false, reason: 'On iPhone, add agent-plane to your Home Screen first (Share → Add to Home Screen), then open it from there.' };
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return { ok: false, reason: 'This browser does not support push notifications.' };
   return { ok: true };

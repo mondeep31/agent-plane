@@ -1,4 +1,5 @@
-// Local-only "Connect your phone" page: Tailscale status + pairing QR code.
+// Local-only "Connect your phone" page: pairing QR code for the Cloudflare tunnel hostname,
+// falling back to Tailscale (`tailscale serve`) when no tunnel is configured.
 import { existsSync } from 'node:fs';
 import QRCode from 'qrcode';
 import { tunnelStatus } from './tunnel';

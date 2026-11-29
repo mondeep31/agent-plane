@@ -19,6 +19,30 @@ const WEB_DIR = resolve(process.env.AGENT_PLANE_WEB ?? join(import.meta.dir, '..
 
 const store = openDb();
 if (process.argv.includes('--rotate-token')) rotateToken(store);
+applyAccessFlags(process.argv);
+
+/**
+ * Cloudflare Access setup from the command line:
+ *   --access-team <team>.cloudflareaccess.com --access-aud <application AUD tag>
+ *   --access-off   (stop requiring Access on tunnel requests)
+ */
+function applyAccessFlags(argv: string[]) {
+  const val = (flag: string) => { const i = argv.indexOf(flag); return i >= 0 ? argv[i + 1] : undefined; };
+  if (argv.includes('--access-off')) {
+    store.db.query("DELETE FROM kv WHERE k IN ('access_team_domain', 'access_aud')").run();
+    console.log('Cloudflare Access check turned off.');
+    return;
+  }
+  const team = val('--access-team'), aud = val('--access-aud');
+  if (!argv.includes('--access-team') && !argv.includes('--access-aud')) return;
+  if (!team || !aud || team.startsWith('--') || aud.startsWith('--')) {
+    console.error('Pass both --access-team <team>.cloudflareaccess.com and --access-aud <AUD tag>.');
+    process.exit(1);
+  }
+  store.setKv('access_team_domain', team.replace(/^https?:\/\//, '').replace(/\/+$/, ''));
+  store.setKv('access_aud', aud);
+  console.log(`Cloudflare Access check on for ${team}.`);
+}
 const token = getToken(store);
 const hub = new Hub(store);
 
@@ -163,7 +187,15 @@ const server = Bun.serve<WsData>({
 console.log(`agent-plane listening on http://${server.hostname}:${server.port}`);
 console.log(`Pair this browser: http://${server.hostname}:${server.port}/pair?t=${token}`);
 console.log(`Connect your phone: http://${server.hostname}:${server.port}/connect`);
-setTimeout(() => { const t = tunnelStatus(); if (t.configured) console.log(`Cloudflare tunnel: https://${t.hostname} (${t.running ? 'connected' : t.lastError ?? 'starting'})`); }, 8000);
+setTimeout(() => {
+  const t = tunnelStatus();
+  if (!t.configured) return;
+  console.log(`Cloudflare tunnel: https://${t.hostname} (${t.running ? 'connected' : t.lastError ?? 'starting'})`);
+  const access = accessConfig(store);
+  console.log(access
+    ? `Cloudflare Access: enforced (${access.team})`
+    : 'Cloudflare Access: NOT enforced. Only the pairing token protects the public hostname. Run with --access-team and --access-aud to turn it on.');
+}, 8000);
 
 const shutdown = async () => {
   stopTunnel();

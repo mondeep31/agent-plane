@@ -1,7 +1,7 @@
 # Project brief: agent-plane
 
 ## What it is
-A control room for coding agents. One always-on Mac runs Claude Code, Codex, Cursor and ACP agents under several logged-in accounts. agent-plane groups their sessions into workspaces and lets you drive them from a laptop browser or a phone (installed PWA over Tailscale).
+A control room for coding agents. One always-on Mac runs Claude Code, Codex, Cursor and ACP agents under several logged-in accounts. agent-plane groups their sessions into workspaces and lets you drive them from a laptop browser or a phone (installed PWA or Android app, over a Cloudflare Tunnel protected by Cloudflare Access).
 
 It is a tool you operate, not a marketing site. Every design decision is judged by how fast a glance answers: **what needs me, what is running, what finished.**
 

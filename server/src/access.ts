@@ -2,7 +2,7 @@
 // Cloudflare signs every request that passed Access with a `Cf-Access-Jwt-Assertion` JWT (RS256).
 // We verify it against the team's public keys and the application's audience tag, so the public
 // hostname can't be used without an Access login even if someone learns the URL.
-// Settings in kv: access_team_domain (e.g. mondeep.cloudflareaccess.com), access_aud.
+// Settings in kv: access_team_domain (e.g. yourteam.cloudflareaccess.com), set with --access-team and --access-aud, access_aud.
 import { createPublicKey, verify as cryptoVerify, type KeyObject } from 'node:crypto';
 import type { Store } from './db';
 

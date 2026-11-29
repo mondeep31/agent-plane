@@ -91,10 +91,25 @@ ingress:
 ```
 
 Two locks protect the public hostname:
-- **Cloudflare Access** in front of it (an email one-time-code login). Once `access_team_domain` and `access_aud` are set in the kv table, the server also checks the `Cf-Access-Jwt-Assertion` on every tunnel request and refuses anything without a valid one.
+- **Cloudflare Access** in front of it (an email one-time-code login). The server also checks the signed `Cf-Access-Jwt-Assertion` on every request that comes through the tunnel and refuses anything without a valid one, so a misconfigured Access policy can't silently open the app.
 - **The pairing token.** Each device pairs once (`--rotate-token` revokes all of them). The `/connect` page stays local-only, even through the tunnel.
 
+To set up Access: in Cloudflare Zero Trust, go to **Access → Applications → Add → Self-hosted**, use your hostname, add a policy that allows only your email, and copy the application's **AUD tag**. Then turn on the server-side check once:
+
+```sh
+bun server/src/index.ts --access-team yourteam.cloudflareaccess.com --access-aud <AUD tag>
+# --access-off turns it off again
+```
+
+The values are saved in the database, so later starts (including the Mac app) keep enforcing it. On startup the server logs whether Access is enforced.
+
 **Android app:** `bun run android:apk` builds `android-app/android/app/build/outputs/apk/debug/app-debug.apk` (needs JDK 21 and the Android SDK). On first launch, paste the pairing link from **Connect phone…**. To pair again, clear the app's data.
+
+#### v1 → v2: from Tailscale to Cloudflare Tunnel
+
+v1 reached the Mac over **Tailscale** (`tailscale serve` gave private HTTPS on the tailnet). That works well, but every device has to run the Tailscale client and stay signed in, and on a phone it competes with other VPNs.
+
+v2 uses a **Cloudflare named tunnel**. The Mac makes an outbound-only connection to Cloudflare, so no ports are opened and no client is needed on the phone. The app gets a stable HTTPS hostname, which push notifications and installing the PWA need. Because the hostname is public, it's protected in layers: Cloudflare Access login at the edge, the server verifying the Access JWT, and the per-device pairing token.
 
 Tailscale still works as a fallback: without a tunnel config, **Connect phone…** shows the `tailscale serve` steps.
 

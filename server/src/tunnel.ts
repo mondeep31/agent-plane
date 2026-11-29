@@ -1,5 +1,5 @@
 // Cloudflare Tunnel: when ~/.agent-plane/cloudflared/config.yml exists, run `cloudflared tunnel run`
-// alongside the server so the public hostname (e.g. control.mondeep.xyz) stays up with the app.
+// alongside the server so the public hostname (e.g. control.example.com) stays up with the app.
 // The tunnel is restarted if it exits. Its hostname is read from the config's ingress rules.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
