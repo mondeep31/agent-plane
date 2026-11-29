@@ -131,7 +131,7 @@ function ThreadRow({ t }: { t: Thread }) {
         {profile && <ProviderLogo provider={profile.provider} className="size-3.5" />}
         <span className="w-7 text-right text-xs text-faint tabular-nums">{timeAgo(t.updatedAt)}</span>
       </span>
-      <div className="reveal absolute right-2 z-10 flex items-center">
+      <div className="reveal row-actions absolute right-2 z-10 flex items-center">
         <Button variant="ghost-muted" size="sm" className="!size-7 !px-0" aria-label={t.settledAt ? 'Move back to open' : 'Settle'} title={t.settledAt ? 'Move back to open' : 'Settle'}
           onClick={() => act(rpc('thread.settle', { threadId: t.id, settled: !t.settledAt }))}>
           {t.settledAt ? <RotateCcw className="!size-3.5" /> : <Check className="!size-3.5" />}

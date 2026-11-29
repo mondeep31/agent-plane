@@ -2,6 +2,14 @@
 
 Run Claude Code, Codex, Cursor and any ACP agent on your always-on Mac, across **multiple accounts**, and drive them from your phone.
 
+<p align="center">
+  <img src="docs/screenshots/desktop-flow.gif" alt="Typing / to pick a slash command and @ to mention a file in the agent-plane composer" width="72%">
+  &nbsp;
+  <img src="docs/screenshots/phone-flow.gif" alt="The same composer flow on a phone" width="24%">
+</p>
+
+[Download the Mac app and Android APK](https://github.com/mondeep31/agent-plane/releases/latest) · [Screenshots](#screenshots) · [Run from source](#run-it)
+
 - **Profiles:** one per logged-in account (e.g. Claude work-1, Claude work-2, Claude personal, Codex, Cursor). Each runs with its own `CLAUDE_CONFIG_DIR` / `CODEX_HOME`, so accounts never mix.
 - **Workspaces:** named project folders. Each lists its active threads, with the ones that need you sorted to the top. On desktop the sidebar nests each workspace's threads under it.
 - **Branch from here:** fork any thread at any finished turn. Same profile uses the provider's native fork (Claude, Codex). A different profile or provider gets a transcript handoff.
@@ -10,6 +18,7 @@ Run Claude Code, Codex, Cursor and any ACP agent on your always-on Mac, across *
 - **Launcher (⌘K):** jump to any workspace, or add one by creating a new git project, picking a local folder, or cloning a Git URL or GitHub repo.
 - **Switch models mid-chat:** pick the model and effort from the composer, the way T3 Code does. The list comes from each agent itself (Claude, Codex, ACP), and the change applies to your next message in the same conversation.
 - **Usage tracking:** each thread shows how full its context window is (Claude also shows the estimated session cost). Plan limits (Claude 5-hour and weekly, Codex windows) appear in the sidebar and on the Profiles screen.
+- **@ files, $ skills, / commands:** type `@` to mention a file in the workspace, `/` for the agent's slash commands and skills, `$` for Codex skills. Each list comes from the agent itself, including the project's own `.claude/skills` and `.agents/skills`. A picked Codex skill is sent as a real skill input, not just text.
 - **Attachments:** send images and files from your phone. Pick them, paste or drop them. Images go to the model directly where supported; other files are saved on the Mac and the agent reads them by path.
 - **Readable output:** agent replies render as markdown (headings, lists, tables, code). File edits show as a diff with line numbers.
 - **Search:** find any thread by title or message text, including settled ones.
@@ -19,6 +28,16 @@ Run Claude Code, Codex, Cursor and any ACP agent on your always-on Mac, across *
 - **Lossless reconnect:** every event is stored with a sequence number. The phone resumes where it left off, and agents keep running while it's offline.
 
 Each profile is your own logged-in CLI, run locally through the official binary or SDK. agent-plane never reads, pools or proxies credentials.
+
+## Screenshots
+
+| Desktop | Phone |
+|---|---|
+| <img src="docs/screenshots/desktop-commands.png" alt="Slash commands and skills menu"> | <img src="docs/screenshots/phone-commands.png" alt="Slash commands menu on a phone" width="260"> |
+| <img src="docs/screenshots/desktop-thread.png" alt="A thread with a markdown reply"> | <img src="docs/screenshots/phone-thread.png" alt="A thread on a phone" width="260"> |
+| <img src="docs/screenshots/desktop-profiles.png" alt="Profiles with plan usage per account"> | <img src="docs/screenshots/phone-profiles.png" alt="Profiles on a phone" width="260"> |
+| <img src="docs/screenshots/desktop-files.png" alt="@ file mentions"> | <img src="docs/screenshots/phone-home.png" alt="Start screen on a phone" width="260"> |
+| <img src="docs/screenshots/desktop-launcher.png" alt="The ⌘K launcher"> | |
 
 ## How it works
 
@@ -44,7 +63,9 @@ Mac webview / browser ─────────────┤
 
 ## Run it
 
-Needs [Bun](https://bun.sh) ≥ 1.3 and whichever agent CLIs you use (`claude`, `codex`, `cursor-agent`, …) already logged in.
+**Prebuilt:** grab the `.dmg` (Apple silicon) and `.apk` from [Releases](https://github.com/mondeep31/agent-plane/releases/latest). They aren't code-signed, so open the Mac app once with right-click → **Open**, and allow installs from your browser or file manager on Android.
+
+**From source:** needs [Bun](https://bun.sh) ≥ 1.3 and whichever agent CLIs you use (`claude`, `codex`, `cursor-agent`, …) already logged in.
 
 ```sh
 bun install

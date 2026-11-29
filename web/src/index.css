@@ -113,6 +113,8 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, [contentedita
 .lane-wide { width: 100%; max-width: 60rem; margin-inline: auto; }
 
 /* Row actions: revealed on hover/focus where a pointer can hover; always shown on touch. */
+/* On touch the actions are always visible, so they take their own space instead of covering the row's time. */
+@media (hover: none) { .row-actions { position: static; } }
 @media (hover: hover) {
   .reveal { opacity: 0; transition: opacity 120ms var(--ease-out); }
   .group:hover .reveal, .group:focus-within .reveal, .reveal:focus-within { opacity: 1; }
