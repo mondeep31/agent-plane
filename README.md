@@ -148,3 +148,7 @@ Cursor's headless mode can't ask for approvals, so it only offers Full access or
 ```sh
 bun test server
 ```
+
+## License
+
+[MIT](LICENSE)
